@@ -1,0 +1,20 @@
+# Build outputs
+bin/
+obj/
+__pycache__/
+*.pyc
+
+# Working docs (not tracked in git)
+docs_working/
+
+# Generated drill outputs in tests/workspace
+.code-drill/
+tests/output/
+
+# IDE & OS
+.vs/
+.idea/
+*.user
+*.suo
+.DS_Store
+Thumbs.db
