@@ -33,12 +33,58 @@ function Install-SkillToDir([string]$DestParent, [string]$Label) {
     }
 }
 
-# Pre-build C# analyzer once so first invocation is instant
-Write-Host "Building CodeDrill C# Roslyn Analyzer..." -ForegroundColor Cyan
-$Csproj = Join-Path $SkillSource "scripts\analyzers\csharp\CodeDrill.CSharpAnalyzer.csproj"
-dotnet build $Csproj -c Release --nologo -v quiet
-if ($LASTEXITCODE -ne 0) {
-    throw "Failed to build CodeDrill.CSharpAnalyzer.csproj"
+# Pre-build C# analyzer if dotnet SDK is installed
+if (Get-Command dotnet -ErrorAction SilentlyContinue) {
+    Write-Host "Building CodeDrill C# Roslyn Analyzer..." -ForegroundColor Cyan
+    $Csproj = Join-Path $SkillSource "scripts\analyzers\csharp\CodeDrill.CSharpAnalyzer.csproj"
+    dotnet build $Csproj -c Release --nologo -v quiet
+    if ($LASTEXITCODE -ne 0) {
+        throw "Failed to build CodeDrill.CSharpAnalyzer.csproj"
+    }
+} else {
+    Write-Host "[Skip] dotnet SDK not found; C# analyzer will build when dotnet is installed." -ForegroundColor Yellow
+}
+
+# Pre-install TypeScript analyzer dependencies if npm is installed
+if (Get-Command npm -ErrorAction SilentlyContinue) {
+    Write-Host "Installing CodeDrill TypeScript Analyzer dependencies..." -ForegroundColor Cyan
+    $TsAnalyzerDir = Join-Path $SkillSource "scripts\analyzers\typescript"
+    npm install --prefix $TsAnalyzerDir --no-audit --no-fund --silent
+    if ($LASTEXITCODE -ne 0) {
+        throw "Failed to install TypeScript analyzer dependencies"
+    }
+} else {
+    Write-Host "[Skip] npm not found; TypeScript analyzer dependencies will install when Node.js is available." -ForegroundColor Yellow
+}
+
+# Pre-build Go analyzer native binary if Go toolchain is installed
+if (Get-Command go -ErrorAction SilentlyContinue) {
+    Write-Host "Building CodeDrill Go Static Analyzer..." -ForegroundColor Cyan
+    $GoAnalyzerDir = Join-Path $SkillSource "scripts\analyzers\golang"
+    $GoOutBin = Join-Path $GoAnalyzerDir "bin\codedrill-go-analyzer.exe"
+    Push-Location $GoAnalyzerDir
+    try {
+        go build -o $GoOutBin .
+        if ($LASTEXITCODE -ne 0) {
+            throw "Failed to build CodeDrill Go analyzer"
+        }
+    } finally {
+        Pop-Location
+    }
+} else {
+    Write-Host "[Skip] go toolchain not found; Go analyzer will build when Go is installed." -ForegroundColor Yellow
+}
+
+# Pre-build Rust analyzer release binary if Cargo toolchain is installed
+if (Get-Command cargo -ErrorAction SilentlyContinue) {
+    Write-Host "Building CodeDrill Rust Static Analyzer..." -ForegroundColor Cyan
+    $RustManifest = Join-Path $SkillSource "scripts\analyzers\rust\Cargo.toml"
+    cargo build --release --manifest-path $RustManifest --quiet
+    if ($LASTEXITCODE -ne 0) {
+        throw "Failed to build CodeDrill Rust analyzer"
+    }
+} else {
+    Write-Host "[Skip] cargo toolchain not found; Rust analyzer will build when Rust is installed." -ForegroundColor Yellow
 }
 
 $UserHome = $env:USERPROFILE

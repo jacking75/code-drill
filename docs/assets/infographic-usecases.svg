@@ -1,0 +1,220 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 880" width="1200" height="880" role="img" aria-label="code-drill 실전 활용예 인포그래픽">
+  <defs>
+    <pattern id="canvasGridLight" width="24" height="24" patternUnits="userSpaceOnUse">
+      <path d="M 24 0 L 0 0 0 24" fill="none" stroke="#e2e8f0" stroke-width="1" />
+    </pattern>
+    <filter id="softShadow" x="-5%" y="-5%" width="110%" height="114%">
+      <feDropShadow dx="0" dy="5" stdDeviation="7" flood-color="#0f172a" flood-opacity="0.09" />
+    </filter>
+    <marker id="arrDirect" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#15659d" />
+    </marker>
+    <marker id="arrPoly" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#6d28d9" />
+    </marker>
+    <marker id="arrDelegate" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#c26a09" />
+    </marker>
+    <marker id="arrType" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#0d9488" />
+    </marker>
+  </defs>
+
+  <!-- Outer Frame -->
+  <rect width="1200" height="880" rx="20" fill="#f8fafc" stroke="#cbd5e1" stroke-width="2" />
+
+  <!-- Top Banner -->
+  <rect width="1200" height="68" rx="18" fill="#0f172a" />
+  <rect y="50" width="1200" height="18" fill="#0f172a" />
+  <text x="36" y="31" fill="#38bdf8" font-family="'Segoe UI', 'Malgun Gothic', sans-serif" font-size="12" font-weight="800" letter-spacing="0.8">USE CASES &amp; VISUAL WALKTHROUGH</text>
+  <text x="36" y="53" fill="#ffffff" font-family="'Malgun Gothic', 'Apple SD Gothic Neo', 'Segoe UI', sans-serif" font-size="20" font-weight="700">code-drill 실전 활용예 — 실제 캔버스 화면 구성 &amp; 4대 활용 시나리오</text>
+
+  <!-- Legend Strip on Top Right -->
+  <g transform="translate(650, 22)">
+    <rect x="0" y="0" width="516" height="30" rx="15" fill="#1e293b" stroke="#334155" />
+    <line x1="18" y1="15" x2="38" y2="15" stroke="#38bdf8" stroke-width="2.5" />
+    <text x="44" y="19" fill="#e2e8f0" font-family="'Malgun Gothic', sans-serif" font-size="11.5">직접 호출</text>
+
+    <line x1="114" y1="15" x2="134" y2="15" stroke="#a78bfa" stroke-width="2.5" />
+    <text x="140" y="19" fill="#e2e8f0" font-family="'Malgun Gothic', sans-serif" font-size="11.5">구현체 분기</text>
+
+    <line x1="222" y1="15" x2="242" y2="15" stroke="#fbbf24" stroke-width="2.5" stroke-dasharray="5 3" />
+    <text x="248" y="19" fill="#e2e8f0" font-family="'Malgun Gothic', sans-serif" font-size="11.5">콜백·채널 워커</text>
+
+    <line x1="350" y1="15" x2="370" y2="15" stroke="#2dd4bf" stroke-width="2.5" stroke-dasharray="3 3" />
+    <text x="376" y="19" fill="#e2e8f0" font-family="'Malgun Gothic', sans-serif" font-size="11.5">로컬 클래스·멤버 열기</text>
+  </g>
+
+  <!-- ======================================================================= -->
+  <!-- SECTION A: Interactive Canvas Anatomy Walkthrough (y: 86 .. 486)        -->
+  <!-- ======================================================================= -->
+  <g transform="translate(28, 86)">
+    <rect width="1144" height="392" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5" />
+    <rect width="1144" height="392" rx="14" fill="url(#canvasGridLight)" />
+
+    <!-- Section Label -->
+    <rect x="16" y="14" width="440" height="28" rx="6" fill="#0f172a" opacity="0.9" />
+    <text x="28" y="32" fill="#f8fafc" font-family="'Malgun Gothic', sans-serif" font-size="12.5" font-weight="700">예시: "패킷을 받아 파싱하고 각 핸들러로 처리해 응답하는 흐름을 보여줘"</text>
+
+    <!-- Node 1: Entry Point (OnReceiveRawData) -->
+    <g transform="translate(24, 58)" filter="url(#softShadow)">
+      <rect width="330" height="148" rx="8" fill="#ffffff" stroke="#0284c7" stroke-width="1.8" />
+      <rect width="330" height="42" rx="7" fill="#f1f5f9" />
+      <text x="10" y="17" fill="#475569" font-family="Consolas, monospace" font-size="10.5">MainServer.cs · L35–L46</text>
+      <rect x="242" y="5" width="78" height="16" rx="4" fill="#ffffff" stroke="#cbd5e1" />
+      <text x="281" y="16" text-anchor="middle" fill="#334155" font-family="'Malgun Gothic', sans-serif" font-size="9.5">클래스 보기 ▸</text>
+      <text x="10" y="35" fill="#0f172a" font-family="Consolas, monospace" font-size="12" font-weight="700">MainServer.OnReceiveRawData</text>
+      <rect x="218" y="24" width="44" height="15" rx="7" fill="#dcfce7" />
+      <text x="240" y="34.5" text-anchor="middle" fill="#166534" font-family="'Malgun Gothic', sans-serif" font-size="9.5" font-weight="700">시작점</text>
+
+      <!-- Korean Summary Strip -->
+      <rect x="1" y="42" width="328" height="22" fill="#eff6ff" />
+      <text x="10" y="57" fill="#1e40af" font-family="'Malgun Gothic', sans-serif" font-size="10.5">수신 버퍼에서 프레임을 파싱해 패킷 프로세서로 전달합니다.</text>
+
+      <!-- Code Lines -->
+      <text x="12" y="82" fill="#334155" font-family="Consolas, monospace" font-size="11"><tspan fill="#94a3b8">38</tspan>  pkt = FrameParser.<tspan fill="#0284c7" font-weight="700">TryParseFrame ▸</tspan>(buf);</text>
+      <text x="12" y="102" fill="#334155" font-family="Consolas, monospace" font-size="11"><tspan fill="#94a3b8">39</tspan>  <tspan fill="#0000ff">if</tspan> (pkt == <tspan fill="#0000ff">null</tspan>) <tspan fill="#0000ff">return</tspan>;</text>
+      <rect x="34" y="110" width="286" height="18" rx="3" fill="#e0f2fe" opacity="0.55" />
+      <text x="12" y="123" fill="#334155" font-family="Consolas, monospace" font-size="11"><tspan fill="#94a3b8">45</tspan>  <tspan fill="#0d9488" text-decoration="underline">Processor</tspan>.<tspan fill="#7c3aed" font-weight="700">DispatchPacket ×2▾</tspan>(pkt);</text>
+      <text x="12" y="140" fill="#94a3b8" font-family="'Malgun Gothic', sans-serif" font-size="9.5">    ▲ 청록색 점선 클릭: 로컬 클래스/필드 선언 라인 열기</text>
+    </g>
+
+    <!-- Node 2: Side Helper (TryParseFrame) placed RIGHT -->
+    <g transform="translate(426, 58)" filter="url(#softShadow)">
+      <rect width="290" height="96" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5" />
+      <rect width="290" height="36" rx="7" fill="#f1f5f9" />
+      <text x="10" y="15" fill="#64748b" font-family="Consolas, monospace" font-size="10">PacketParser.ts / packet.go</text>
+      <text x="10" y="30" fill="#0f172a" font-family="Consolas, monospace" font-size="11.5" font-weight="700">FrameParser.TryParseFrame</text>
+      <text x="12" y="56" fill="#334155" font-family="Consolas, monospace" font-size="10.5"><tspan fill="#94a3b8">20</tspan>  size := LittleEndian(buf[:2])</text>
+      <text x="12" y="74" fill="#334155" font-family="Consolas, monospace" font-size="10.5"><tspan fill="#94a3b8">25</tspan>  body := <tspan fill="#0284c7" font-weight="700">extractPayload</tspan>(buf[4:])</text>
+      <text x="12" y="90" fill="#0284c7" font-family="'Malgun Gothic', sans-serif" font-size="9.5" font-weight="600">→ 보조/유틸리티 호출은 우측(옆) 자동 배치</text>
+    </g>
+
+    <!-- Node 3: Concrete Handler 1 (Bottom Left) -->
+    <g transform="translate(24, 252)" filter="url(#softShadow)">
+      <rect width="330" height="122" rx="8" fill="#ffffff" stroke="#7c3aed" stroke-width="1.6" />
+      <rect width="330" height="40" rx="7" fill="#f5f3ff" />
+      <text x="10" y="16" fill="#5b21b6" font-family="Consolas, monospace" font-size="10.5" font-weight="700">LoginPacketHandler.Process</text>
+      <rect x="10" y="21" width="230" height="15" rx="7" fill="#ede9fe" />
+      <text x="125" y="31.5" text-anchor="middle" fill="#5b21b6" font-family="'Malgun Gothic', sans-serif" font-size="9.5" font-weight="700">구현체: IPacketHandler → Login (1/2)</text>
+
+      <text x="12" y="62" fill="#334155" font-family="Consolas, monospace" font-size="10.5"><tspan fill="#94a3b8">89</tspan>  res := <tspan fill="#0284c7" font-weight="700">buildLoginResponse</tspan>(userId)</text>
+      <rect x="34" y="70" width="280" height="18" rx="3" fill="#fef3c7" opacity="0.7" />
+      <text x="12" y="83" fill="#334155" font-family="Consolas, monospace" font-size="10.5"><tspan fill="#94a3b8">90</tspan>  <tspan fill="#b45309" font-weight="700">_sendFunc ▾</tspan>(pkt.SessionId, res)</text>
+      <text x="12" y="108" fill="#6d28d9" font-family="'Malgun Gothic', sans-serif" font-size="10" font-weight="600">↓ 인터페이스 뒤의 모든 실제 구현체를 나란히 전개!</text>
+    </g>
+
+    <!-- Node 4: Concrete Handler 2 (Bottom Middle) -->
+    <g transform="translate(384, 252)" filter="url(#softShadow)">
+      <rect width="332" height="122" rx="8" fill="#ffffff" stroke="#7c3aed" stroke-width="1.6" />
+      <rect width="332" height="40" rx="7" fill="#f5f3ff" />
+      <text x="10" y="16" fill="#5b21b6" font-family="Consolas, monospace" font-size="10.5" font-weight="700">RoomChatPacketHandler.Process</text>
+      <rect x="10" y="21" width="248" height="15" rx="7" fill="#ede9fe" />
+      <text x="134" y="31.5" text-anchor="middle" fill="#5b21b6" font-family="'Malgun Gothic', sans-serif" font-size="9.5" font-weight="700">구현체: IPacketHandler → RoomChat (2/2)</text>
+
+      <text x="12" y="62" fill="#334155" font-family="Consolas, monospace" font-size="10.5"><tspan fill="#94a3b8">112</tspan> rooms.forEach(room =&gt; {</text>
+      <text x="12" y="82" fill="#334155" font-family="Consolas, monospace" font-size="10.5"><tspan fill="#94a3b8">115</tspan>   room.<tspan fill="#0284c7" font-weight="700">Broadcast ▾</tspan>(pkt.SessionId, body)</text>
+      <text x="12" y="104" fill="#334155" font-family="Consolas, monospace" font-size="10.5"><tspan fill="#94a3b8">116</tspan> })</text>
+    </g>
+
+    <!-- Node 5: Delegate / Channel Target & Local Type Card (Right Column) -->
+    <g transform="translate(778, 58)" filter="url(#softShadow)">
+      <rect width="340" height="126" rx="8" fill="#ffffff" stroke="#0d9488" stroke-width="1.6" />
+      <rect width="340" height="36" rx="7" fill="#f0fdfa" />
+      <text x="10" y="15" fill="#0f766e" font-family="Consolas, monospace" font-size="10" font-weight="700">타입/멤버 드릴다운 · PacketProcessor</text>
+      <text x="10" y="30" fill="#115e59" font-family="'Malgun Gothic', sans-serif" font-size="10.5">클릭한 필드·상수 선언 줄로 자동 스크롤 &amp; 강조</text>
+      <text x="12" y="56" fill="#334155" font-family="Consolas, monospace" font-size="10.5"><tspan fill="#94a3b8">119</tspan> <tspan fill="#0000ff">class</tspan> PacketProcessor {</text>
+      <rect x="8" y="65" width="324" height="19" rx="3" fill="#fef3c7" />
+      <text x="12" y="79" fill="#0f172a" font-family="Consolas, monospace" font-size="10.5" font-weight="700"><tspan fill="#d97706">121</tspan>   handlerMap: Map&lt;PacketId, IPacketHandler&gt;</text>
+      <text x="12" y="100" fill="#334155" font-family="Consolas, monospace" font-size="10.5"><tspan fill="#94a3b8">122</tspan>   packetCh:   <tspan fill="#0000ff">chan</tspan> ServerPacket</text>
+      <text x="12" y="116" fill="#334155" font-family="Consolas, monospace" font-size="10.5"><tspan fill="#94a3b8">123</tspan> }</text>
+    </g>
+
+    <g transform="translate(778, 252)" filter="url(#softShadow)">
+      <rect width="340" height="122" rx="8" fill="#ffffff" stroke="#d97706" stroke-width="1.6" />
+      <rect width="340" height="40" rx="7" fill="#fffbeb" />
+      <text x="10" y="16" fill="#92400e" font-family="Consolas, monospace" font-size="10.5" font-weight="700">MainServer.SendData (콜백 바인딩 타겟)</text>
+      <rect x="10" y="21" width="248" height="15" rx="7" fill="#fef3c7" />
+      <text x="134" y="31.5" text-anchor="middle" fill="#92400e" font-family="'Malgun Gothic', sans-serif" font-size="9.5" font-weight="700">델리게이트/콜백: _sendFunc → SendData</text>
+      <text x="12" y="64" fill="#334155" font-family="Consolas, monospace" font-size="10.5"><tspan fill="#94a3b8">50</tspan>  session := GetSessionByID(sessionId)</text>
+      <text x="12" y="84" fill="#334155" font-family="Consolas, monospace" font-size="10.5"><tspan fill="#94a3b8">59</tspan>  session.<tspan fill="#0284c7" font-weight="700">Send ↻</tspan>(sendData, 0, len)</text>
+      <text x="12" y="108" fill="#b45309" font-family="'Malgun Gothic', sans-serif" font-size="10" font-weight="600">↻ 반복 등장 함수는 선 꼬임 방지용 자동 접힘 지원</text>
+    </g>
+
+    <!-- Orthogonal Edges in Section A -->
+    <!-- 1 -> 2 (Direct right) -->
+    <path d="M 354 138 L 390 138 L 390 88 L 423 88" fill="none" stroke="#15659d" stroke-width="2.2" marker-end="url(#arrDirect)" />
+    <!-- 1 -> 5 top (Member/Type dotted teal) -->
+    <path d="M 354 176 L 372 176 L 372 44 L 748 44 L 748 92 L 775 92" fill="none" stroke="#0d9488" stroke-width="2" stroke-dasharray="4 3" marker-end="url(#arrType)" />
+    <!-- 1 -> 3 & 4 (Polymorphic purple fan-out down) -->
+    <path d="M 164 206 L 164 249" fill="none" stroke="#6d28d9" stroke-width="2.2" marker-end="url(#arrPoly)" />
+    <path d="M 184 206 L 184 228 L 530 228 L 530 249" fill="none" stroke="#6d28d9" stroke-width="2.2" marker-end="url(#arrPoly)" />
+    <!-- 3 -> 5 bottom (Delegate orange dashed) -->
+    <path d="M 354 332 L 369 332 L 369 382 L 748 382 L 748 308 L 775 308" fill="none" stroke="#c26a09" stroke-width="2.2" stroke-dasharray="7 4" marker-end="url(#arrDelegate)" />
+  </g>
+
+  <!-- ======================================================================= -->
+  <!-- SECTION B: 4 Key Practical Use-Case Cards (y: 498 .. 856)               -->
+  <!-- ======================================================================= -->
+  <text x="34" y="522" fill="#0f172a" font-family="'Malgun Gothic', 'Segoe UI', sans-serif" font-size="17" font-weight="800">언제 활용하면 가장 효과적인가요? (4대 실전 활용 시나리오)</text>
+
+  <!-- Use Case 1 -->
+  <g transform="translate(28, 538)" filter="url(#softShadow)">
+    <rect width="560" height="150" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5" />
+    <rect x="0" y="0" width="8" height="150" rx="4" fill="#0284c7" />
+    <rect x="24" y="18" width="96" height="24" rx="12" fill="#e0f2fe" />
+    <text x="72" y="34" text-anchor="middle" fill="#0369a1" font-family="'Malgun Gothic', sans-serif" font-size="11.5" font-weight="700">활용예 01</text>
+    <text x="130" y="35" fill="#0f172a" font-family="'Malgun Gothic', sans-serif" font-size="15.5" font-weight="700">신규 합류 · 대규모 레거시 코드베이스 빠른 파악</text>
+
+    <rect x="24" y="52" width="516" height="32" rx="6" fill="#f8fafc" stroke="#e2e8f0" />
+    <text x="36" y="72.5" fill="#0284c7" font-family="'Malgun Gothic', Consolas, sans-serif" font-size="12" font-weight="600">질문 예: "주문 결제 API 진입점부터 DB 트랜잭션 커밋까지 전체 흐름을 보여줘"</text>
+
+    <text x="24" y="108" fill="#334155" font-family="'Malgun Gothic', sans-serif" font-size="12.5">• 수십 개의 인터페이스·서비스 계층을 일일이 찾아다닐 필요 없이 한 장의 지도로 파악</text>
+    <text x="24" y="130" fill="#334155" font-family="'Malgun Gothic', sans-serif" font-size="12.5">• 각 함수 상단의 한글 요약으로 비즈니스 로직의 핵심 역할을 즉시 이해</text>
+  </g>
+
+  <!-- Use Case 2 -->
+  <g transform="translate(612, 538)" filter="url(#softShadow)">
+    <rect width="560" height="150" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5" />
+    <rect x="0" y="0" width="8" height="150" rx="4" fill="#7c3aed" />
+    <rect x="24" y="18" width="96" height="24" rx="12" fill="#ede9fe" />
+    <text x="72" y="34" text-anchor="middle" fill="#5b21b6" font-family="'Malgun Gothic', sans-serif" font-size="11.5" font-weight="700">활용예 02</text>
+    <text x="130" y="35" fill="#0f172a" font-family="'Malgun Gothic', sans-serif" font-size="15.5" font-weight="700">네트워크 · 패킷 핸들러 · 비동기 워커 파이프라인 추적</text>
+
+    <rect x="24" y="52" width="516" height="32" rx="6" fill="#f8fafc" stroke="#e2e8f0" />
+    <text x="36" y="72.5" fill="#6d28d9" font-family="'Malgun Gothic', Consolas, sans-serif" font-size="12" font-weight="600">질문 예: "소켓 수신 함수부터 채널 워커와 모든 패킷 핸들러 구현체까지 보여줘"</text>
+
+    <text x="24" y="108" fill="#334155" font-family="'Malgun Gothic', sans-serif" font-size="12.5">• C# 델리게이트, TS 콜백·EventEmitter, Go 채널(chan) 워커 고루틴까지 끊김 없이 추적</text>
+    <text x="24" y="130" fill="#334155" font-family="'Malgun Gothic', sans-serif" font-size="12.5">• 핸들러나 전송 계층 구현체가 여러 개면 빠짐없이 나란히 분기하여 누락 방지</text>
+  </g>
+
+  <!-- Use Case 3 -->
+  <g transform="translate(28, 704)" filter="url(#softShadow)">
+    <rect width="560" height="150" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5" />
+    <rect x="0" y="0" width="8" height="150" rx="4" fill="#d97706" />
+    <rect x="24" y="18" width="96" height="24" rx="12" fill="#fef3c7" />
+    <text x="72" y="34" text-anchor="middle" fill="#92400e" font-family="'Malgun Gothic', sans-serif" font-size="11.5" font-weight="700">활용예 03</text>
+    <text x="130" y="35" fill="#0f172a" font-family="'Malgun Gothic', sans-serif" font-size="15.5" font-weight="700">장애 원인 분석 · 재시도 및 예외 처리 경로 점검</text>
+
+    <rect x="24" y="52" width="516" height="32" rx="6" fill="#f8fafc" stroke="#e2e8f0" />
+    <text x="36" y="72.5" fill="#b45309" font-family="'Malgun Gothic', Consolas, sans-serif" font-size="12" font-weight="600">질문 예: "SendData 타임아웃 발생 시 재시도와 세션 종료가 어떻게 처리되는지 보여줘"</text>
+
+    <text x="24" y="108" fill="#334155" font-family="'Malgun Gothic', sans-serif" font-size="12.5">• 정상 송신 경로와 타임아웃 예외·에러 반환 경로의 실제 동작 코드를 한 화면에서 대조</text>
+    <text x="24" y="130" fill="#334155" font-family="'Malgun Gothic', sans-serif" font-size="12.5">• 설정값(예: SendTimeOut) 클릭 시 선언 구조체/클래스 라인으로 즉시 점프해 설정 확인</text>
+  </g>
+
+  <!-- Use Case 4 -->
+  <g transform="translate(612, 704)" filter="url(#softShadow)">
+    <rect width="560" height="150" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5" />
+    <rect x="0" y="0" width="8" height="150" rx="4" fill="#0d9488" />
+    <rect x="24" y="18" width="96" height="24" rx="12" fill="#ccfbf1" />
+    <text x="72" y="34" text-anchor="middle" fill="#115e59" font-family="'Malgun Gothic', sans-serif" font-size="11.5" font-weight="700">활용예 04</text>
+    <text x="130" y="35" fill="#0f172a" font-family="'Malgun Gothic', sans-serif" font-size="15.5" font-weight="700">PR 설계 리뷰 &amp; 팀 아키텍처 문서 단일 HTML 공유</text>
+
+    <rect x="24" y="52" width="516" height="32" rx="6" fill="#f8fafc" stroke="#e2e8f0" />
+    <text x="36" y="72.5" fill="#0f766e" font-family="'Malgun Gothic', Consolas, sans-serif" font-size="12" font-weight="600">활용 팁: 원하는 코드 창만 펼쳐 배치한 뒤 우측 상단 [💾 HTML 저장] 버튼 클릭!</text>
+
+    <text x="24" y="108" fill="#334155" font-family="'Malgun Gothic', sans-serif" font-size="12.5">• 창 위치·크기·펼침·다크모드 상태가 그대로 보존된 독립 실행형 단일 .html 파일 생성</text>
+    <text x="24" y="130" fill="#334155" font-family="'Malgun Gothic', sans-serif" font-size="12.5">• 슬랙·메신저·사내 위키에 파일 하나만 공유하면 별도 도구 없이 누구나 브라우저로 탐색</text>
+  </g>
+</svg>

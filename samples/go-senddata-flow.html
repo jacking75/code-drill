@@ -1,0 +1,2756 @@
+<!DOCTYPE html>
+<html lang="ko" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Go MainServer.SendData 전송 흐름 - Code Drill</title>
+  <style>
+    :root {
+      --bg-canvas: #f7f9fc;
+      --grid-minor: rgba(148, 163, 184, 0.18);
+      --grid-major: rgba(100, 116, 139, 0.26);
+      --bg-toolbar: rgba(255, 255, 255, 0.94);
+      --bg-card: #ffffff;
+      --bg-card-header: #f1f5f9;
+      --bg-card-summary: #eff6ff;
+      --bg-gutter: #f8fafc;
+      --border-card: #cbd5e1;
+      --border-card-active: #0284c7;
+      --text-primary: #0f172a;
+      --text-secondary: #475569;
+      --text-muted: #94a3b8;
+      --text-summary: #1e40af;
+      --shadow-card: 0 6px 20px rgba(15, 23, 42, 0.08), 0 1px 3px rgba(15, 23, 42, 0.06);
+      --shadow-card-hover: 0 12px 28px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(2, 132, 199, 0.12);
+
+      /* VS Light inspired syntax palette (matching ref-001.png) */
+      --syn-keyword: #0000ff;
+      --syn-type: #2b91af;
+      --syn-string: #a31515;
+      --syn-comment: #008000;
+      --syn-number: #098658;
+      --syn-method: #795e26;
+
+      /* CallSite & Edge colors */
+      --call-bg: rgba(2, 132, 199, 0.10);
+      --call-bg-expanded: rgba(2, 132, 199, 0.18);
+      --call-border: #0284c7;
+      --call-poly-bg: rgba(109, 40, 217, 0.10);
+      --call-poly-border: #7c3aed;
+      --call-del-bg: rgba(217, 119, 6, 0.12);
+      --call-del-border: #d97706;
+      --call-ref-bg: rgba(13, 148, 136, 0.09);
+      --call-ref-bg-expanded: rgba(13, 148, 136, 0.20);
+      --call-ref-border: #0d9488;
+      --line-active-bg: rgba(2, 132, 199, 0.06);
+      --line-member-hl: rgba(245, 158, 11, 0.18);
+
+      --edge-direct: #15659d;
+      --edge-poly: #6d28d9;
+      --edge-delegate: #c26a09;
+      --edge-type: #0d9488;
+      --edge-highlight: #e11d48;
+      --pill-bg: #ffffff;
+      --pill-border: #cbd5e1;
+    }
+
+    html[data-theme="dark"] {
+      --bg-canvas: #0f172a;
+      --grid-minor: rgba(148, 163, 184, 0.07);
+      --grid-major: rgba(148, 163, 184, 0.14);
+      --bg-toolbar: rgba(15, 23, 42, 0.94);
+      --bg-card: #1e293b;
+      --bg-card-header: #162032;
+      --bg-card-summary: rgba(30, 64, 175, 0.28);
+      --bg-gutter: #192335;
+      --border-card: #334155;
+      --border-card-active: #38bdf8;
+      --text-primary: #e2e8f0;
+      --text-secondary: #94a3b8;
+      --text-muted: #64748b;
+      --text-summary: #93c5fd;
+      --shadow-card: 0 10px 26px rgba(0, 0, 0, 0.42);
+      --shadow-card-hover: 0 14px 34px rgba(0, 0, 0, 0.58);
+
+      --syn-keyword: #569cd6;
+      --syn-type: #4ec9b0;
+      --syn-string: #ce9178;
+      --syn-comment: #6a9955;
+      --syn-number: #b5cea8;
+      --syn-method: #dcdcaa;
+
+      --call-bg: rgba(56, 189, 248, 0.15);
+      --call-bg-expanded: rgba(56, 189, 248, 0.26);
+      --call-border: #38bdf8;
+      --call-poly-bg: rgba(167, 139, 250, 0.16);
+      --call-poly-border: #a78bfa;
+      --call-del-bg: rgba(251, 191, 36, 0.16);
+      --call-del-border: #fbbf24;
+      --call-ref-bg: rgba(45, 212, 191, 0.11);
+      --call-ref-bg-expanded: rgba(45, 212, 191, 0.24);
+      --call-ref-border: #2dd4bf;
+      --line-active-bg: rgba(56, 189, 248, 0.08);
+      --line-member-hl: rgba(251, 191, 36, 0.20);
+
+      --edge-direct: #38bdf8;
+      --edge-poly: #a78bfa;
+      --edge-delegate: #fbbf24;
+      --edge-type: #2dd4bf;
+      --edge-highlight: #fb7185;
+      --pill-bg: #1e293b;
+      --pill-border: #475569;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: -apple-system, BlinkMacSystemFont, "Malgun Gothic", "Apple SD Gothic Neo", "Segoe UI", sans-serif;
+      background: var(--bg-canvas);
+      color: var(--text-primary);
+    }
+
+    /* Top Toolbar */
+    .toolbar {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      min-height: 52px;
+      z-index: 500;
+      background: var(--bg-toolbar);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--border-card);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 6px 14px;
+      flex-wrap: wrap;
+    }
+
+    .toolbar-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+      flex: 1 1 auto;
+    }
+
+    .brand-badge {
+      background: #0284c7;
+      color: #fff;
+      font-weight: 700;
+      font-size: 12px;
+      padding: 4px 8px;
+      border-radius: 6px;
+      letter-spacing: 0.3px;
+      white-space: nowrap;
+    }
+
+    .flow-title-group {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .flow-title {
+      font-size: 14px;
+      font-weight: 700;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .flow-subtitle {
+      font-size: 11px;
+      color: var(--text-secondary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 540px;
+    }
+
+    .toolbar-controls {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .search-box {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+
+    .search-input {
+      height: 30px;
+      width: 185px;
+      padding: 0 26px 0 9px;
+      border-radius: 6px;
+      border: 1px solid var(--border-card);
+      background: var(--bg-card);
+      color: var(--text-primary);
+      font-size: 12px;
+      outline: none;
+    }
+
+    .search-input:focus {
+      border-color: var(--border-card-active);
+    }
+
+    .btn {
+      height: 30px;
+      padding: 0 9px;
+      border-radius: 6px;
+      border: 1px solid var(--border-card);
+      background: var(--bg-card);
+      color: var(--text-primary);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      white-space: nowrap;
+      transition: background 0.12s, border-color 0.12s;
+    }
+
+    .btn:hover {
+      border-color: var(--border-card-active);
+      background: var(--bg-card-header);
+    }
+
+    .btn.primary {
+      background: #0284c7;
+      border-color: #0284c7;
+      color: #ffffff;
+    }
+
+    .btn.primary:hover {
+      background: #0369a1;
+    }
+
+    .btn.active-toggle {
+      border-color: var(--border-card-active);
+      color: var(--border-card-active);
+      font-weight: 600;
+    }
+
+    .divider {
+      width: 1px;
+      height: 20px;
+      background: var(--border-card);
+      margin: 0 2px;
+    }
+
+    .zoom-label {
+      font-size: 11px;
+      min-width: 40px;
+      text-align: center;
+      color: var(--text-secondary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Overview Banner */
+    .overview-bar {
+      position: fixed;
+      top: 52px;
+      left: 0;
+      right: 0;
+      z-index: 450;
+      background: var(--bg-card-summary);
+      border-bottom: 1px solid var(--border-card);
+      padding: 6px 16px;
+      font-size: 12px;
+      color: var(--text-summary);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .overview-bar.hidden {
+      display: none;
+    }
+
+    /* Scrollable & Pannable Viewport */
+    .viewport {
+      position: fixed;
+      top: 52px;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      overflow: auto;
+      cursor: grab;
+      background-color: var(--bg-canvas);
+      background-image:
+        linear-gradient(to right, var(--grid-minor) 1px, transparent 1px),
+        linear-gradient(to bottom, var(--grid-minor) 1px, transparent 1px),
+        linear-gradient(to right, var(--grid-major) 1px, transparent 1px),
+        linear-gradient(to bottom, var(--grid-major) 1px, transparent 1px);
+      background-size: 24px 24px, 24px 24px, 120px 120px, 120px 120px;
+    }
+
+    .viewport.with-overview {
+      top: 83px;
+    }
+
+    .viewport.panning {
+      cursor: grabbing;
+      user-select: none;
+    }
+
+    .canvas-sizer {
+      position: relative;
+      transform-origin: 0 0;
+    }
+
+    .canvas-stage {
+      position: absolute;
+      top: 0;
+      left: 0;
+      transform-origin: 0 0;
+    }
+
+    /* SVG Edges Layer */
+    .edges-svg {
+      position: absolute;
+      top: 0;
+      left: 0;
+      overflow: visible;
+      pointer-events: none;
+      z-index: 15;
+    }
+
+    .edge-path {
+      fill: none;
+      stroke-width: 2px;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      pointer-events: stroke;
+      cursor: pointer;
+      transition: stroke-width 0.12s, opacity 0.12s;
+    }
+
+    .edge-path:hover,
+    .edge-path.highlighted {
+      stroke-width: 3.2px;
+      stroke: var(--edge-highlight) !important;
+    }
+
+    .edge-path.kind-direct,
+    .edge-path.kind-virtual,
+    .edge-path.kind-override {
+      stroke: var(--edge-direct);
+    }
+
+    .edge-path.kind-interface,
+    .edge-path.kind-abstract {
+      stroke: var(--edge-poly);
+    }
+
+    .edge-path.kind-delegate,
+    .edge-path.kind-indirect {
+      stroke: var(--edge-delegate);
+      stroke-dasharray: 7 4;
+    }
+
+    .edge-path.kind-type,
+    .edge-path.kind-member {
+      stroke: var(--edge-type);
+      stroke-dasharray: 4 3;
+    }
+
+    .edge-port-dot {
+      stroke: var(--bg-card);
+      stroke-width: 1.5px;
+    }
+
+    .edge-label-box {
+      fill: var(--pill-bg);
+      stroke: var(--pill-border);
+      stroke-width: 1px;
+      rx: 5px;
+      ry: 5px;
+    }
+
+    .edge-label-text {
+      font-size: 10.5px;
+      font-weight: 600;
+      fill: var(--text-secondary);
+      pointer-events: none;
+    }
+
+    /* Code Window Node */
+    .code-card {
+      position: absolute;
+      background: var(--bg-card);
+      border: 1.5px solid var(--border-card);
+      border-radius: 8px;
+      box-shadow: var(--shadow-card);
+      display: flex;
+      flex-direction: column;
+      min-width: 340px;
+      min-height: 110px;
+      z-index: 20;
+      transition: box-shadow 0.15s, border-color 0.15s;
+    }
+
+    .code-card:hover {
+      box-shadow: var(--shadow-card-hover);
+    }
+
+    .code-card.focused {
+      border-color: var(--border-card-active);
+      box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.24), var(--shadow-card-hover);
+      z-index: 35;
+    }
+
+    .code-card.flash-pulse {
+      animation: cardPulse 1.1s ease-out;
+    }
+
+    @keyframes cardPulse {
+      0% { box-shadow: 0 0 0 0 rgba(225, 29, 72, 0.55), var(--shadow-card-hover); border-color: #e11d48; }
+      70% { box-shadow: 0 0 0 12px rgba(225, 29, 72, 0), var(--shadow-card-hover); border-color: #e11d48; }
+      100% { box-shadow: var(--shadow-card); }
+    }
+
+    .card-header {
+      background: var(--bg-card-header);
+      border-bottom: 1px solid var(--border-card);
+      border-radius: 7px 7px 0 0;
+      padding: 6px 10px;
+      cursor: move;
+      user-select: none;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+
+    .card-header-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .card-file-meta {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      color: var(--text-secondary);
+      min-width: 0;
+      overflow: hidden;
+    }
+
+    .file-tab {
+      background: var(--bg-card);
+      border: 1px solid var(--border-card);
+      padding: 1px 6px;
+      border-radius: 4px;
+      font-weight: 600;
+      color: var(--text-primary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 260px;
+    }
+
+    .line-range {
+      color: var(--text-muted);
+      font-family: Consolas, "Cascadia Mono", "JetBrains Mono", monospace;
+      font-size: 10.5px;
+      white-space: nowrap;
+    }
+
+    .card-actions {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+
+    .icon-btn {
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-secondary);
+      font-size: 11px;
+      padding: 2px 6px;
+      border-radius: 4px;
+      cursor: pointer;
+      line-height: 1.2;
+    }
+
+    .icon-btn:hover {
+      background: var(--bg-card);
+      border-color: var(--border-card);
+      color: var(--text-primary);
+    }
+
+    .card-header-main {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .symbol-title {
+      font-family: Consolas, "Cascadia Mono", "JetBrains Mono", monospace;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+
+    .badge {
+      font-size: 10.5px;
+      font-weight: 600;
+      padding: 1px 6px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+
+    .badge-root {
+      background: #dcfce7;
+      color: #166534;
+    }
+    html[data-theme="dark"] .badge-root {
+      background: rgba(22, 163, 74, 0.25);
+      color: #86efac;
+    }
+
+    .badge-impl {
+      background: #ede9fe;
+      color: #5b21b6;
+      border: 1px solid rgba(124, 58, 237, 0.28);
+    }
+    html[data-theme="dark"] .badge-impl {
+      background: rgba(124, 58, 237, 0.25);
+      color: #ddd6fe;
+    }
+
+    .badge-override {
+      background: #e0f2fe;
+      color: #0369a1;
+      border: 1px solid rgba(2, 132, 199, 0.26);
+    }
+    html[data-theme="dark"] .badge-override {
+      background: rgba(2, 132, 199, 0.24);
+      color: #7dd3fc;
+    }
+
+    .badge-delegate {
+      background: #fef3c7;
+      color: #92400e;
+      border: 1px solid rgba(217, 119, 6, 0.3);
+    }
+    html[data-theme="dark"] .badge-delegate {
+      background: rgba(217, 119, 6, 0.24);
+      color: #fde68a;
+    }
+
+    .badge-dup {
+      background: #f1f5f9;
+      color: #475569;
+      border: 1px dashed #94a3b8;
+      cursor: pointer;
+    }
+    html[data-theme="dark"] .badge-dup {
+      background: rgba(148, 163, 184, 0.14);
+      color: #cbd5e1;
+    }
+
+    .card-summary {
+      background: var(--bg-card-summary);
+      border-bottom: 1px solid var(--border-card);
+      padding: 5px 10px;
+      font-size: 11.5px;
+      line-height: 1.45;
+      color: var(--text-summary);
+      flex-shrink: 0;
+    }
+
+    body.hide-summaries .card-summary {
+      display: none;
+    }
+
+    /* Code Body */
+    .card-code-scroll {
+      flex: 1 1 auto;
+      overflow: auto;
+      padding: 6px 0;
+      font-family: Consolas, "Cascadia Mono", "JetBrains Mono", "D2Coding", monospace;
+      font-size: 12.5px;
+      line-height: 20px;
+      tab-size: 4;
+      cursor: text;
+    }
+
+    .code-table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+
+    .code-row {
+      height: 20px;
+    }
+
+    .code-row.has-expanded-call {
+      background: var(--line-active-bg);
+    }
+
+    .code-row.highlighted-member-row {
+      background: var(--line-member-hl);
+    }
+
+    .code-row.highlighted-member-row .line-num {
+      color: var(--text-primary);
+      font-weight: 700;
+      border-left: 3px solid #f59e0b;
+    }
+
+    .code-card.is-type-card:not(.custom-sized) .card-code-scroll {
+      max-height: 400px;
+    }
+
+    .line-num {
+      width: 42px;
+      min-width: 42px;
+      padding: 0 8px 0 8px;
+      text-align: right;
+      color: var(--text-muted);
+      background: var(--bg-gutter);
+      border-right: 1px solid var(--border-card);
+      user-select: none;
+      font-size: 11.5px;
+    }
+
+    .line-code {
+      padding: 0 14px 0 10px;
+      white-space: pre;
+    }
+
+    /* Syntax Tokens */
+    .tok-kw { color: var(--syn-keyword); }
+    .tok-ty { color: var(--syn-type); }
+    .tok-str { color: var(--syn-string); }
+    .tok-cmt { color: var(--syn-comment); }
+    .tok-num { color: var(--syn-number); }
+
+    /* Interactive CallSite Chip inside Code */
+    .call-token {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      padding: 0 3px;
+      margin: 0 -1px;
+      border-radius: 4px;
+      background: var(--call-bg);
+      border-bottom: 1.5px dashed var(--call-border);
+      color: inherit;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.12s, transform 0.08s;
+    }
+
+    .call-token.expanded {
+      background: var(--call-bg-expanded);
+      border-bottom-style: solid;
+    }
+
+    .call-token.poly {
+      background: var(--call-poly-bg);
+      border-bottom-color: var(--call-poly-border);
+    }
+
+    .call-token.delegate {
+      background: var(--call-del-bg);
+      border-bottom-color: var(--call-del-border);
+    }
+
+    .call-token.ref-sym {
+      background: var(--call-ref-bg);
+      border-bottom: 1.5px dotted var(--call-ref-border);
+      font-weight: 500;
+    }
+
+    .call-token.ref-sym.expanded {
+      background: var(--call-ref-bg-expanded);
+      border-bottom-style: solid;
+      font-weight: 600;
+    }
+
+    .call-token:hover {
+      filter: brightness(0.95);
+      outline: 1.5px solid var(--border-card-active);
+    }
+
+    .call-mini-indicator {
+      font-size: 9.5px;
+      font-weight: 700;
+      opacity: 0.85;
+      user-select: none;
+    }
+
+    /* Resize Handles */
+    .resize-r {
+      position: absolute;
+      top: 8px;
+      right: -3px;
+      width: 6px;
+      bottom: 12px;
+      cursor: ew-resize;
+    }
+
+    .resize-b {
+      position: absolute;
+      left: 8px;
+      right: 12px;
+      bottom: -3px;
+      height: 6px;
+      cursor: ns-resize;
+    }
+
+    .resize-se {
+      position: absolute;
+      right: 0;
+      bottom: 0;
+      width: 14px;
+      height: 14px;
+      cursor: nwse-resize;
+      background: linear-gradient(135deg, transparent 50%, var(--text-muted) 50%, var(--text-muted) 62%, transparent 62%, transparent 76%, var(--text-muted) 76%);
+      border-bottom-right-radius: 6px;
+      opacity: 0.65;
+    }
+
+    /* Floating Tooltip */
+    .drill-tooltip {
+      position: fixed;
+      z-index: 900;
+      max-width: 380px;
+      background: #0f172a;
+      color: #f8fafc;
+      padding: 7px 10px;
+      border-radius: 6px;
+      font-size: 11.5px;
+      line-height: 1.45;
+      pointer-events: none;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.3);
+      display: none;
+    }
+
+    /* Search Result Dropdown */
+    .search-dropdown {
+      position: absolute;
+      top: 34px;
+      left: 0;
+      width: 310px;
+      max-height: 280px;
+      overflow-y: auto;
+      background: var(--bg-card);
+      border: 1px solid var(--border-card);
+      border-radius: 7px;
+      box-shadow: var(--shadow-card-hover);
+      z-index: 800;
+      display: none;
+    }
+
+    .search-item {
+      padding: 6px 10px;
+      font-size: 11.5px;
+      border-bottom: 1px solid var(--border-card);
+      cursor: pointer;
+    }
+
+    .search-item:last-child {
+      border-bottom: none;
+    }
+
+    .search-item:hover {
+      background: var(--bg-card-header);
+    }
+
+    /* Legend Footer Pill */
+    .status-pill {
+      position: fixed;
+      left: 14px;
+      bottom: 12px;
+      z-index: 460;
+      background: var(--bg-toolbar);
+      border: 1px solid var(--border-card);
+      border-radius: 999px;
+      padding: 4px 12px;
+      font-size: 11px;
+      color: var(--text-secondary);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      box-shadow: var(--shadow-card);
+    }
+
+    .legend-dot {
+      display: inline-block;
+      width: 10px;
+      height: 3px;
+      border-radius: 2px;
+      vertical-align: middle;
+      margin-right: 4px;
+    }
+  </style>
+</head>
+<body>
+  <header class="toolbar" id="toolbar">
+    <div class="toolbar-left">
+      <span class="brand-badge">CODE DRILL</span>
+      <div class="flow-title-group">
+        <div class="flow-title" id="flowTitle">코드 흐름 분석</div>
+        <div class="flow-subtitle" id="flowQuery"></div>
+      </div>
+    </div>
+
+    <div class="toolbar-controls">
+      <div class="search-box">
+        <input type="text" class="search-input" id="searchInput" placeholder="함수·클래스·코드 검색..." autocomplete="off" />
+        <div class="search-dropdown" id="searchDropdown"></div>
+      </div>
+
+      <div class="divider"></div>
+
+      <button class="btn" id="btnInitialFlow" title="초기 메인 흐름 상태로 복원 (반복 호출은 접힘)">초기 흐름</button>
+      <button class="btn" id="btnRootOnly" title="시작 함수만 남기고 접기 (직접 클릭하며 단계별 탐색)">시작점만</button>
+      <button class="btn" id="btnExpandAll" title="숨겨진 반복 호출까지 1단계 모두 펼치기">모두 펼치기</button>
+      <button class="btn" id="btnAutoLayout" title="창 위치 및 간격 자동 정렬">자동 정렬</button>
+
+      <div class="divider"></div>
+
+      <button class="btn active-toggle" id="btnLayoutMode" title="코드 창 자동 배치 방향 전환 (자동 아래+옆 / 세로 중심 / 가로 중심)">배치: 아래+옆</button>
+      <button class="btn active-toggle" id="btnEdgeMode" title="연결 화살선 형태 변경">선: 꺾인선</button>
+      <button class="btn active-toggle" id="btnToggleSummary" title="에이전트 한글 요약 표시/숨기기">요약 표시</button>
+
+      <div class="divider"></div>
+
+      <button class="btn" id="btnZoomOut" title="축소">-</button>
+      <span class="zoom-label" id="zoomLabel">100%</span>
+      <button class="btn" id="btnZoomIn" title="확대">+</button>
+      <button class="btn" id="btnZoomFit" title="전체 흐름이 화면에 들어오도록 배율 맞춤">화면 맞춤</button>
+
+      <div class="divider"></div>
+
+      <button class="btn" id="btnTheme" title="라이트 / 다크 테마 전환">🌙</button>
+      <button class="btn primary" id="btnSaveHtml" title="현재 배치·크기·펼침 상태를 포함한 단일 HTML 파일로 저장">💾 HTML 저장</button>
+    </div>
+  </header>
+
+  <div class="overview-bar hidden" id="overviewBar">
+    <span id="overviewText"></span>
+    <button class="icon-btn" id="btnCloseOverview" title="요약 배너 닫기">✕</button>
+  </div>
+
+  <main class="viewport" id="viewport">
+    <div class="canvas-sizer" id="canvasSizer">
+      <div class="canvas-stage" id="canvasStage">
+        <svg class="edges-svg" id="edgesSvg"></svg>
+        <div id="nodesContainer"></div>
+      </div>
+    </div>
+  </main>
+
+  <div class="status-pill" id="statusPill">
+    <span><i class="legend-dot" style="background:var(--edge-direct)"></i>함수 호출</span>
+    <span><i class="legend-dot" style="background:var(--edge-poly)"></i>구현체 분기</span>
+    <span><i class="legend-dot" style="background:var(--edge-delegate)"></i>델리게이트</span>
+    <span><i class="legend-dot" style="background:var(--edge-type)"></i>클래스·멤버 정의</span>
+    <span>· 코드 내 <b>함수·클래스·멤버</b> 클릭: 구현체 코드 열기/접기 · 모서리 드래그: 창 크기 조절</span>
+  </div>
+
+  <div class="drill-tooltip" id="tooltip"></div>
+
+  <script id="code-drill-data" type="application/json">{"schemaVersion":"1.0","metadata":{"title":"Go MainServer.SendData 전송 흐름","query":"Go MainServer의 SendData 메서드에서 시작해서 끝까지 흐름을 보여줘","language":"go","projectRoot":"C:/github_dev/code-drill/samples/SampleGoServer","generatedAt":"2026-11-24T14:19:53+09:00","summary":"제네릭 세션 맵에서 세션을 조회해 송신하고, 재시도 타임아웃 에러 반환 시 모든 로거 구현체 기록 및 세션 종료를 수행합니다.","rootNodeIds":["node_1"],"stats":{"definitionCount":37,"nodeCount":21,"analyzedFileCount":4}},"definitions":{"go:logging/logger.go#ConsoleServerLogger.Error@L20":{"symbolId":"go:logging/logger.go#ConsoleServerLogger.Error@L20","name":"Error","containingType":"samplegoserver/logging","shortType":"ConsoleServerLogger","containingTypeSymbolId":"go:logging/logger.go#ConsoleServerLogger@L14","signature":"func (l *ConsoleServerLogger) Error(message string)","kind":"Method","modifiers":["public"],"implementedInterfaces":["ServerLogger.Error"],"overridesSymbol":null,"language":"go","filePath":"logging/logger.go","startLine":20,"endLine":22,"code":"func (l *ConsoleServerLogger) Error(message string) {\n    l.writeFormatted(\"ERROR\", message)\n}","summary":"","category":"logger","callSites":[{"callSiteId":"cs_1","linkKind":"type","line":20,"relativeLine":0,"column":10,"endColumn":29,"calleeText":"ConsoleServerLogger","expressionText":"ConsoleServerLogger","declaredSymbol":"ConsoleServerLogger","dispatchKind":"type","targetSymbolIds":["go:logging/logger.go#ConsoleServerLogger@L14"],"edgeNote":""},{"callSiteId":"cs_2","linkKind":"member","line":21,"relativeLine":1,"column":5,"endColumn":6,"calleeText":"l","expressionText":"l","declaredSymbol":"l","dispatchKind":"member","targetSymbolIds":["go:logging/logger.go#ConsoleServerLogger@L14"],"edgeNote":""},{"callSiteId":"cs_3","linkKind":"call","line":21,"relativeLine":1,"column":7,"endColumn":21,"calleeText":"writeFormatted","expressionText":"l.writeFormatted(\"ERROR\", message)","declaredSymbol":"ConsoleServerLogger.writeFormatted","dispatchKind":"direct","targetSymbolIds":["go:logging/logger.go#ConsoleServerLogger.writeFormatted@L24"],"edgeNote":""}]},"go:logging/logger.go#ConsoleServerLogger.writeFormatted@L24":{"symbolId":"go:logging/logger.go#ConsoleServerLogger.writeFormatted@L24","name":"writeFormatted","containingType":"samplegoserver/logging","shortType":"ConsoleServerLogger","containingTypeSymbolId":"go:logging/logger.go#ConsoleServerLogger@L14","signature":"func (l *ConsoleServerLogger) writeFormatted(level string, message string)","kind":"Method","modifiers":["private"],"implementedInterfaces":[],"overridesSymbol":null,"language":"go","filePath":"logging/logger.go","startLine":24,"endLine":26,"code":"func (l *ConsoleServerLogger) writeFormatted(level string, message string) {\n    fmt.Printf(\"[%s] [%s] %s\\n\", time.Now().UTC().Format(time.RFC3339), level, message)\n}","summary":"","category":"logger","callSites":[{"callSiteId":"cs_1","linkKind":"type","line":24,"relativeLine":0,"column":10,"endColumn":29,"calleeText":"ConsoleServerLogger","expressionText":"ConsoleServerLogger","declaredSymbol":"ConsoleServerLogger","dispatchKind":"type","targetSymbolIds":["go:logging/logger.go#ConsoleServerLogger@L14"],"edgeNote":""}]},"go:logging/logger.go#ConsoleServerLogger@L14":{"symbolId":"go:logging/logger.go#ConsoleServerLogger@L14","name":"ConsoleServerLogger","containingType":"samplegoserver/logging","shortType":"","containingTypeSymbolId":null,"signature":"type ConsoleServerLogger struct{}","kind":"Struct","modifiers":["public"],"implementedInterfaces":["ServerLogger"],"overridesSymbol":null,"language":"go","filePath":"logging/logger.go","startLine":14,"endLine":14,"code":"type ConsoleServerLogger struct{}","summary":"","category":"logger","callSites":[]},"go:logging/logger.go#FileServerLogger.Error@L36":{"symbolId":"go:logging/logger.go#FileServerLogger.Error@L36","name":"Error","containingType":"samplegoserver/logging","shortType":"FileServerLogger","containingTypeSymbolId":"go:logging/logger.go#FileServerLogger@L28","signature":"func (l *FileServerLogger) Error(message string)","kind":"Method","modifiers":["public"],"implementedInterfaces":["ServerLogger.Error"],"overridesSymbol":null,"language":"go","filePath":"logging/logger.go","startLine":36,"endLine":38,"code":"func (l *FileServerLogger) Error(message string) {\n    l.appendLine(\"[ERROR] \" + message)\n}","summary":"","category":"logger","callSites":[{"callSiteId":"cs_1","linkKind":"type","line":36,"relativeLine":0,"column":10,"endColumn":26,"calleeText":"FileServerLogger","expressionText":"FileServerLogger","declaredSymbol":"FileServerLogger","dispatchKind":"type","targetSymbolIds":["go:logging/logger.go#FileServerLogger@L28"],"edgeNote":""},{"callSiteId":"cs_2","linkKind":"member","line":37,"relativeLine":1,"column":5,"endColumn":6,"calleeText":"l","expressionText":"l","declaredSymbol":"l","dispatchKind":"member","targetSymbolIds":["go:logging/logger.go#FileServerLogger@L28"],"edgeNote":""},{"callSiteId":"cs_3","linkKind":"call","line":37,"relativeLine":1,"column":7,"endColumn":17,"calleeText":"appendLine","expressionText":"l.appendLine(\"[ERROR] \" + message)","declaredSymbol":"FileServerLogger.appendLine","dispatchKind":"direct","targetSymbolIds":["go:logging/logger.go#FileServerLogger.appendLine@L40"],"edgeNote":""}]},"go:logging/logger.go#FileServerLogger.appendLine@L40":{"symbolId":"go:logging/logger.go#FileServerLogger.appendLine@L40","name":"appendLine","containingType":"samplegoserver/logging","shortType":"FileServerLogger","containingTypeSymbolId":"go:logging/logger.go#FileServerLogger@L28","signature":"func (l *FileServerLogger) appendLine(text string)","kind":"Method","modifiers":["private"],"implementedInterfaces":[],"overridesSymbol":null,"language":"go","filePath":"logging/logger.go","startLine":40,"endLine":47,"code":"func (l *FileServerLogger) appendLine(text string) {\n    f, err := os.OpenFile(l.logFilePath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)\n    if err != nil {\n        return\n    }\n    defer f.Close()\n    _, _ = f.WriteString(text + \"\\n\")\n}","summary":"","category":"logger","callSites":[{"callSiteId":"cs_1","linkKind":"type","line":40,"relativeLine":0,"column":10,"endColumn":26,"calleeText":"FileServerLogger","expressionText":"FileServerLogger","declaredSymbol":"FileServerLogger","dispatchKind":"type","targetSymbolIds":["go:logging/logger.go#FileServerLogger@L28"],"edgeNote":""},{"callSiteId":"cs_2","linkKind":"member","line":41,"relativeLine":1,"column":27,"endColumn":28,"calleeText":"l","expressionText":"l","declaredSymbol":"l","dispatchKind":"member","targetSymbolIds":["go:logging/logger.go#FileServerLogger@L28"],"edgeNote":""},{"callSiteId":"cs_3","linkKind":"member","line":41,"relativeLine":1,"column":29,"endColumn":40,"calleeText":"logFilePath","expressionText":"logFilePath","declaredSymbol":"logFilePath","dispatchKind":"member","targetSymbolIds":["go:logging/logger.go#FileServerLogger@L28"],"targetMemberLines":{"go:logging/logger.go#FileServerLogger@L28":29},"edgeNote":""}]},"go:logging/logger.go#FileServerLogger@L28":{"symbolId":"go:logging/logger.go#FileServerLogger@L28","name":"FileServerLogger","containingType":"samplegoserver/logging","shortType":"","containingTypeSymbolId":null,"signature":"type FileServerLogger struct","kind":"Struct","modifiers":["public"],"implementedInterfaces":["ServerLogger"],"overridesSymbol":null,"language":"go","filePath":"logging/logger.go","startLine":28,"endLine":30,"code":"type FileServerLogger struct {\n    logFilePath string\n}","summary":"","category":"logger","callSites":[]},"go:main_server.go#MainServer.SendData@L58":{"symbolId":"go:main_server.go#MainServer.SendData@L58","name":"SendData","containingType":"samplegoserver","shortType":"MainServer","containingTypeSymbolId":"go:main_server.go#MainServer@L18","signature":"func (s *MainServer) SendData(sessionID string, sendData []byte) bool","kind":"Method","modifiers":["public"],"implementedInterfaces":[],"overridesSymbol":null,"language":"go","filePath":"main_server.go","startLine":58,"endLine":72,"code":"func (s *MainServer) SendData(sessionID string, sendData []byte) bool {\n    session, ok := s.GetSessionByID(sessionID)\n    if !ok || session == nil {\n        return false\n    }\n\n    if err := session.Send(sendData, 0, len(sendData)); err != nil {\n        // 타임아웃 에러 발생 시 로깅 후 세션 종료\n        MainLogger.Error(err.Error())\n        session.SendEndWhenSendingTimeOut()\n        session.Close()\n    }\n\n    return true\n}","summary":"세션 ID로 세션을 조회하여 데이터를 전송하고 에러 반환 시 로깅 후 세션을 닫습니다.","category":"core","callSites":[{"callSiteId":"cs_1","linkKind":"type","line":58,"relativeLine":0,"column":10,"endColumn":20,"calleeText":"MainServer","expressionText":"MainServer","declaredSymbol":"MainServer","dispatchKind":"type","targetSymbolIds":["go:main_server.go#MainServer@L18"],"edgeNote":""},{"callSiteId":"cs_2","linkKind":"type","line":59,"relativeLine":1,"column":5,"endColumn":12,"calleeText":"session","expressionText":"session","declaredSymbol":"ClientSession","dispatchKind":"type","targetSymbolIds":["go:network/session.go#ClientSession@L140"],"edgeNote":""},{"callSiteId":"cs_3","linkKind":"member","line":59,"relativeLine":1,"column":20,"endColumn":21,"calleeText":"s","expressionText":"s","declaredSymbol":"s","dispatchKind":"member","targetSymbolIds":["go:main_server.go#MainServer@L18"],"edgeNote":""},{"callSiteId":"cs_4","linkKind":"call","line":59,"relativeLine":1,"column":22,"endColumn":36,"calleeText":"GetSessionByID","expressionText":"s.GetSessionByID(sessionID)","declaredSymbol":"GameAppServer.GetSessionByID","dispatchKind":"direct","targetSymbolIds":["go:network/session.go#GameAppServer.GetSessionByID@L160"],"edgeNote":""},{"callSiteId":"cs_5","linkKind":"member","line":60,"relativeLine":2,"column":15,"endColumn":22,"calleeText":"session","expressionText":"session","declaredSymbol":"session","dispatchKind":"member","targetSymbolIds":["go:network/session.go#ClientSession@L140"],"edgeNote":""},{"callSiteId":"cs_6","linkKind":"member","line":64,"relativeLine":6,"column":15,"endColumn":22,"calleeText":"session","expressionText":"session","declaredSymbol":"session","dispatchKind":"member","targetSymbolIds":["go:network/session.go#ClientSession@L140"],"edgeNote":""},{"callSiteId":"cs_7","linkKind":"call","line":64,"relativeLine":6,"column":23,"endColumn":27,"calleeText":"Send","expressionText":"session.Send(sendData, 0, len(sendData))","declaredSymbol":"AppSessionBase.Send","dispatchKind":"direct","targetSymbolIds":["go:network/session.go#AppSessionBase.Send@L100"],"edgeNote":""},{"callSiteId":"cs_8","linkKind":"member","line":66,"relativeLine":8,"column":9,"endColumn":19,"calleeText":"MainLogger","expressionText":"MainLogger","declaredSymbol":"MainLogger","dispatchKind":"interface","targetSymbolIds":["go:logging/logger.go#ConsoleServerLogger@L14","go:logging/logger.go#FileServerLogger@L28"],"edgeNote":""},{"callSiteId":"cs_9","linkKind":"call","line":66,"relativeLine":8,"column":20,"endColumn":25,"calleeText":"Error","expressionText":"MainLogger.Error(err.Error())","declaredSymbol":"ServerLogger.Error","dispatchKind":"interface","targetSymbolIds":["go:logging/logger.go#ConsoleServerLogger.Error@L20","go:logging/logger.go#FileServerLogger.Error@L36"],"edgeNote":""},{"callSiteId":"cs_10","linkKind":"member","line":67,"relativeLine":9,"column":9,"endColumn":16,"calleeText":"session","expressionText":"session","declaredSymbol":"session","dispatchKind":"member","targetSymbolIds":["go:network/session.go#ClientSession@L140"],"edgeNote":""},{"callSiteId":"cs_11","linkKind":"call","line":67,"relativeLine":9,"column":17,"endColumn":42,"calleeText":"SendEndWhenSendingTimeOut","expressionText":"session.SendEndWhenSendingTimeOut()","declaredSymbol":"AppSessionBase.SendEndWhenSendingTimeOut","dispatchKind":"direct","targetSymbolIds":["go:network/session.go#AppSessionBase.SendEndWhenSendingTimeOut@L130"],"edgeNote":""},{"callSiteId":"cs_12","linkKind":"member","line":68,"relativeLine":10,"column":9,"endColumn":16,"calleeText":"session","expressionText":"session","declaredSymbol":"session","dispatchKind":"member","targetSymbolIds":["go:network/session.go#ClientSession@L140"],"edgeNote":""},{"callSiteId":"cs_13","linkKind":"call","line":68,"relativeLine":10,"column":17,"endColumn":22,"calleeText":"Close","expressionText":"session.Close()","declaredSymbol":"AppSessionBase.Close","dispatchKind":"direct","targetSymbolIds":["go:network/session.go#AppSessionBase.Close@L134"],"edgeNote":""}]},"go:main_server.go#MainServer@L18":{"symbolId":"go:main_server.go#MainServer@L18","name":"MainServer","containingType":"samplegoserver","shortType":"","containingTypeSymbolId":null,"signature":"type MainServer struct","kind":"Struct","modifiers":["public"],"implementedInterfaces":[],"overridesSymbol":null,"language":"go","filePath":"main_server.go","startLine":18,"endLine":23,"code":"type MainServer struct {\n    *network.GameAppServer[*network.ClientSession]\n    config              network.ServerConfig\n    RoomMgr             *packets.RoomManager\n    MainPacketProcessor *packets.PacketProcessor\n}","summary":"","category":"core","callSites":[{"callSiteId":"cs_1","linkKind":"type","line":19,"relativeLine":1,"column":14,"endColumn":27,"calleeText":"GameAppServer","expressionText":"GameAppServer","declaredSymbol":"GameAppServer","dispatchKind":"type","targetSymbolIds":["go:network/session.go#GameAppServer@L150"],"edgeNote":""},{"callSiteId":"cs_2","linkKind":"type","line":19,"relativeLine":1,"column":37,"endColumn":50,"calleeText":"ClientSession","expressionText":"ClientSession","declaredSymbol":"ClientSession","dispatchKind":"type","targetSymbolIds":["go:network/session.go#ClientSession@L140"],"edgeNote":""},{"callSiteId":"cs_3","linkKind":"type","line":20,"relativeLine":2,"column":33,"endColumn":45,"calleeText":"ServerConfig","expressionText":"ServerConfig","declaredSymbol":"ServerConfig","dispatchKind":"type","targetSymbolIds":["go:network/session.go#ServerConfig@L11"],"edgeNote":""},{"callSiteId":"cs_4","linkKind":"type","line":21,"relativeLine":3,"column":34,"endColumn":45,"calleeText":"RoomManager","expressionText":"RoomManager","declaredSymbol":"RoomManager","dispatchKind":"type","targetSymbolIds":["go:packets/packet.go#RoomManager@L57"],"edgeNote":""},{"callSiteId":"cs_5","linkKind":"type","line":22,"relativeLine":4,"column":34,"endColumn":49,"calleeText":"PacketProcessor","expressionText":"PacketProcessor","declaredSymbol":"PacketProcessor","dispatchKind":"type","targetSymbolIds":["go:packets/packet.go#PacketProcessor@L119"],"edgeNote":""}]},"go:network/session.go#AppSessionBase.Close@L134":{"symbolId":"go:network/session.go#AppSessionBase.Close@L134","name":"Close","containingType":"samplegoserver/network","shortType":"AppSessionBase","containingTypeSymbolId":"go:network/session.go#AppSessionBase@L84","signature":"func (s *AppSessionBase) Close()","kind":"Method","modifiers":["public"],"implementedInterfaces":[],"overridesSymbol":null,"language":"go","filePath":"network/session.go","startLine":134,"endLine":137,"code":"func (s *AppSessionBase) Close() {\n    s.connected = false\n    s.transport.DisconnectTransport()\n}","summary":"","category":"core","callSites":[{"callSiteId":"cs_1","linkKind":"type","line":134,"relativeLine":0,"column":10,"endColumn":24,"calleeText":"AppSessionBase","expressionText":"AppSessionBase","declaredSymbol":"AppSessionBase","dispatchKind":"type","targetSymbolIds":["go:network/session.go#AppSessionBase@L84"],"edgeNote":""},{"callSiteId":"cs_2","linkKind":"member","line":135,"relativeLine":1,"column":5,"endColumn":6,"calleeText":"s","expressionText":"s","declaredSymbol":"s","dispatchKind":"member","targetSymbolIds":["go:network/session.go#AppSessionBase@L84"],"edgeNote":""},{"callSiteId":"cs_3","linkKind":"member","line":135,"relativeLine":1,"column":7,"endColumn":16,"calleeText":"connected","expressionText":"connected","declaredSymbol":"connected","dispatchKind":"member","targetSymbolIds":["go:network/session.go#AppSessionBase@L84"],"targetMemberLines":{"go:network/session.go#AppSessionBase@L84":85},"edgeNote":""},{"callSiteId":"cs_4","linkKind":"member","line":136,"relativeLine":2,"column":5,"endColumn":6,"calleeText":"s","expressionText":"s","declaredSymbol":"s","dispatchKind":"member","targetSymbolIds":["go:network/session.go#AppSessionBase@L84"],"edgeNote":""},{"callSiteId":"cs_5","linkKind":"member","line":136,"relativeLine":2,"column":7,"endColumn":16,"calleeText":"transport","expressionText":"transport","declaredSymbol":"transport","dispatchKind":"interface","targetSymbolIds":["go:network/session.go#TcpSessionTransport@L53","go:network/session.go#WebSocketSessionTransport@L70","go:network/session.go#AppSessionBase@L84"],"targetMemberLines":{"go:network/session.go#AppSessionBase@L84":86},"edgeNote":""},{"callSiteId":"cs_6","linkKind":"call","line":136,"relativeLine":2,"column":17,"endColumn":36,"calleeText":"DisconnectTransport","expressionText":"s.transport.DisconnectTransport()","declaredSymbol":"SessionTransport.DisconnectTransport","dispatchKind":"interface","targetSymbolIds":["go:network/session.go#TcpSessionTransport.DisconnectTransport@L66","go:network/session.go#WebSocketSessionTransport.DisconnectTransport@L80"],"edgeNote":""}]},"go:network/session.go#AppSessionBase.Send@L100":{"symbolId":"go:network/session.go#AppSessionBase.Send@L100","name":"Send","containingType":"samplegoserver/network","shortType":"AppSessionBase","containingTypeSymbolId":"go:network/session.go#AppSessionBase@L84","signature":"func (s *AppSessionBase) Send(data []byte, offset int, length int) error","kind":"Method","modifiers":["public"],"implementedInterfaces":[],"overridesSymbol":null,"language":"go","filePath":"network/session.go","startLine":100,"endLine":103,"code":"func (s *AppSessionBase) Send(data []byte, offset int, length int) error {\n    segment := data[offset : offset+length]\n    return s.internalSend(segment)\n}","summary":"","category":"core","callSites":[{"callSiteId":"cs_1","linkKind":"type","line":100,"relativeLine":0,"column":10,"endColumn":24,"calleeText":"AppSessionBase","expressionText":"AppSessionBase","declaredSymbol":"AppSessionBase","dispatchKind":"type","targetSymbolIds":["go:network/session.go#AppSessionBase@L84"],"edgeNote":""},{"callSiteId":"cs_2","linkKind":"member","line":102,"relativeLine":2,"column":12,"endColumn":13,"calleeText":"s","expressionText":"s","declaredSymbol":"s","dispatchKind":"member","targetSymbolIds":["go:network/session.go#AppSessionBase@L84"],"edgeNote":""},{"callSiteId":"cs_3","linkKind":"call","line":102,"relativeLine":2,"column":14,"endColumn":26,"calleeText":"internalSend","expressionText":"s.internalSend(segment)","declaredSymbol":"AppSessionBase.internalSend","dispatchKind":"direct","targetSymbolIds":["go:network/session.go#AppSessionBase.internalSend@L105"],"edgeNote":""}]},"go:network/session.go#AppSessionBase.SendEndWhenSendingTimeOut@L130":{"symbolId":"go:network/session.go#AppSessionBase.SendEndWhenSendingTimeOut@L130","name":"SendEndWhenSendingTimeOut","containingType":"samplegoserver/network","shortType":"AppSessionBase","containingTypeSymbolId":"go:network/session.go#AppSessionBase@L84","signature":"func (s *AppSessionBase) SendEndWhenSendingTimeOut()","kind":"Method","modifiers":["public"],"implementedInterfaces":[],"overridesSymbol":null,"language":"go","filePath":"network/session.go","startLine":130,"endLine":132,"code":"func (s *AppSessionBase) SendEndWhenSendingTimeOut() {\n    s.connected = false\n}","summary":"","category":"core","callSites":[{"callSiteId":"cs_1","linkKind":"type","line":130,"relativeLine":0,"column":10,"endColumn":24,"calleeText":"AppSessionBase","expressionText":"AppSessionBase","declaredSymbol":"AppSessionBase","dispatchKind":"type","targetSymbolIds":["go:network/session.go#AppSessionBase@L84"],"edgeNote":""},{"callSiteId":"cs_2","linkKind":"member","line":131,"relativeLine":1,"column":5,"endColumn":6,"calleeText":"s","expressionText":"s","declaredSymbol":"s","dispatchKind":"member","targetSymbolIds":["go:network/session.go#AppSessionBase@L84"],"edgeNote":""},{"callSiteId":"cs_3","linkKind":"member","line":131,"relativeLine":1,"column":7,"endColumn":16,"calleeText":"connected","expressionText":"connected","declaredSymbol":"connected","dispatchKind":"member","targetSymbolIds":["go:network/session.go#AppSessionBase@L84"],"targetMemberLines":{"go:network/session.go#AppSessionBase@L84":85},"edgeNote":""}]},"go:network/session.go#AppSessionBase.internalSend@L105":{"symbolId":"go:network/session.go#AppSessionBase.internalSend@L105","name":"internalSend","containingType":"samplegoserver/network","shortType":"AppSessionBase","containingTypeSymbolId":"go:network/session.go#AppSessionBase@L84","signature":"func (s *AppSessionBase) internalSend(segment []byte) error","kind":"Method","modifiers":["private"],"implementedInterfaces":[],"overridesSymbol":null,"language":"go","filePath":"network/session.go","startLine":105,"endLine":124,"code":"func (s *AppSessionBase) internalSend(segment []byte) error {\n    if !s.connected {\n        return nil\n    }\n\n    if s.internalTrySend(segment) {\n        return nil\n    }\n\n    retry := NewSendRetryPolicy(s.Config.SendTimeOutMs)\n    for retry.SpinBeforeRetry(s.connected) {\n        if s.internalTrySend(segment) {\n            return nil\n        }\n        if err := retry.CheckTimedOut(); err != nil {\n            return err\n        }\n    }\n    return nil\n}","summary":"초기 전송 실패 시 SendRetryPolicy에 따라 Gosched 양보 후 재시도합니다.","category":"core","callSites":[{"callSiteId":"cs_1","linkKind":"type","line":105,"relativeLine":0,"column":10,"endColumn":24,"calleeText":"AppSessionBase","expressionText":"AppSessionBase","declaredSymbol":"AppSessionBase","dispatchKind":"type","targetSymbolIds":["go:network/session.go#AppSessionBase@L84"],"edgeNote":""},{"callSiteId":"cs_2","linkKind":"member","line":106,"relativeLine":1,"column":9,"endColumn":10,"calleeText":"s","expressionText":"s","declaredSymbol":"s","dispatchKind":"member","targetSymbolIds":["go:network/session.go#AppSessionBase@L84"],"edgeNote":""},{"callSiteId":"cs_3","linkKind":"member","line":106,"relativeLine":1,"column":11,"endColumn":20,"calleeText":"connected","expressionText":"connected","declaredSymbol":"connected","dispatchKind":"member","targetSymbolIds":["go:network/session.go#AppSessionBase@L84"],"targetMemberLines":{"go:network/session.go#AppSessionBase@L84":85},"edgeNote":""},{"callSiteId":"cs_4","linkKind":"member","line":110,"relativeLine":5,"column":8,"endColumn":9,"calleeText":"s","expressionText":"s","declaredSymbol":"s","dispatchKind":"member","targetSymbolIds":["go:network/session.go#AppSessionBase@L84"],"edgeNote":""},{"callSiteId":"cs_5","linkKind":"call","line":110,"relativeLine":5,"column":10,"endColumn":25,"calleeText":"internalTrySend","expressionText":"s.internalTrySend(segment)","declaredSymbol":"AppSessionBase.internalTrySend","dispatchKind":"direct","targetSymbolIds":["go:network/session.go#AppSessionBase.internalTrySend@L126"],"edgeNote":""},{"callSiteId":"cs_6","linkKind":"type","line":114,"relativeLine":9,"column":5,"endColumn":10,"calleeText":"retry","expressionText":"retry","declaredSymbol":"SendRetryPolicy","dispatchKind":"type","targetSymbolIds":["go:network/session.go#SendRetryPolicy@L23"],"edgeNote":""},{"callSiteId":"cs_7","linkKind":"call","line":114,"relativeLine":9,"column":14,"endColumn":32,"calleeText":"NewSendRetryPolicy","expressionText":"NewSendRetryPolicy(s.Config.SendTimeOutMs)","declaredSymbol":"NewSendRetryPolicy","dispatchKind":"direct","targetSymbolIds":["go:network/session.go#NewSendRetryPolicy@L27"],"edgeNote":""},{"callSiteId":"cs_8","linkKind":"member","line":114,"relativeLine":9,"column":33,"endColumn":34,"calleeText":"s","expressionText":"s","declaredSymbol":"s","dispatchKind":"member","targetSymbolIds":["go:network/session.go#AppSessionBase@L84"],"edgeNote":""},{"callSiteId":"cs_9","linkKind":"member","line":114,"relativeLine":9,"column":35,"endColumn":41,"calleeText":"Config","expressionText":"Config","declaredSymbol":"Config","dispatchKind":"member","targetSymbolIds":["go:network/session.go#ServerConfig@L11","go:network/session.go#AppSessionBase@L84"],"targetMemberLines":{"go:network/session.go#AppSessionBase@L84":88},"edgeNote":""},{"callSiteId":"cs_10","linkKind":"member","line":114,"relativeLine":9,"column":42,"endColumn":55,"calleeText":"SendTimeOutMs","expressionText":"SendTimeOutMs","declaredSymbol":"SendTimeOutMs","dispatchKind":"member","targetSymbolIds":["go:network/session.go#ServerConfig@L11"],"targetMemberLines":{"go:network/session.go#ServerConfig@L11":13},"edgeNote":""},{"callSiteId":"cs_11","linkKind":"member","line":115,"relativeLine":10,"column":9,"endColumn":14,"calleeText":"retry","expressionText":"retry","declaredSymbol":"retry","dispatchKind":"member","targetSymbolIds":["go:network/session.go#SendRetryPolicy@L23"],"edgeNote":""},{"callSiteId":"cs_12","linkKind":"call","line":115,"relativeLine":10,"column":15,"endColumn":30,"calleeText":"SpinBeforeRetry","expressionText":"retry.SpinBeforeRetry(s.connected)","declaredSymbol":"SendRetryPolicy.SpinBeforeRetry","dispatchKind":"direct","targetSymbolIds":["go:network/session.go#SendRetryPolicy.SpinBeforeRetry@L33"],"edgeNote":""},{"callSiteId":"cs_13","linkKind":"member","line":115,"relativeLine":10,"column":31,"endColumn":32,"calleeText":"s","expressionText":"s","declaredSymbol":"s","dispatchKind":"member","targetSymbolIds":["go:network/session.go#AppSessionBase@L84"],"edgeNote":""},{"callSiteId":"cs_14","linkKind":"member","line":115,"relativeLine":10,"column":33,"endColumn":42,"calleeText":"connected","expressionText":"connected","declaredSymbol":"connected","dispatchKind":"member","targetSymbolIds":["go:network/session.go#AppSessionBase@L84"],"targetMemberLines":{"go:network/session.go#AppSessionBase@L84":85},"edgeNote":""},{"callSiteId":"cs_15","linkKind":"member","line":116,"relativeLine":11,"column":12,"endColumn":13,"calleeText":"s","expressionText":"s","declaredSymbol":"s","dispatchKind":"member","targetSymbolIds":["go:network/session.go#AppSessionBase@L84"],"edgeNote":""},{"callSiteId":"cs_16","linkKind":"call","line":116,"relativeLine":11,"column":14,"endColumn":29,"calleeText":"internalTrySend","expressionText":"s.internalTrySend(segment)","declaredSymbol":"AppSessionBase.internalTrySend","dispatchKind":"direct","targetSymbolIds":["go:network/session.go#AppSessionBase.internalTrySend@L126"],"edgeNote":""},{"callSiteId":"cs_17","linkKind":"member","line":119,"relativeLine":14,"column":19,"endColumn":24,"calleeText":"retry","expressionText":"retry","declaredSymbol":"retry","dispatchKind":"member","targetSymbolIds":["go:network/session.go#SendRetryPolicy@L23"],"edgeNote":""},{"callSiteId":"cs_18","linkKind":"call","line":119,"relativeLine":14,"column":25,"endColumn":38,"calleeText":"CheckTimedOut","expressionText":"retry.CheckTimedOut()","declaredSymbol":"SendRetryPolicy.CheckTimedOut","dispatchKind":"direct","targetSymbolIds":["go:network/session.go#SendRetryPolicy.CheckTimedOut@L41"],"edgeNote":""}]},"go:network/session.go#AppSessionBase.internalTrySend@L126":{"symbolId":"go:network/session.go#AppSessionBase.internalTrySend@L126","name":"internalTrySend","containingType":"samplegoserver/network","shortType":"AppSessionBase","containingTypeSymbolId":"go:network/session.go#AppSessionBase@L84","signature":"func (s *AppSessionBase) internalTrySend(segment []byte) bool","kind":"Method","modifiers":["private"],"implementedInterfaces":[],"overridesSymbol":null,"language":"go","filePath":"network/session.go","startLine":126,"endLine":128,"code":"func (s *AppSessionBase) internalTrySend(segment []byte) bool {\n    return s.transport.TrySendRaw(segment)\n}","summary":"암시적 인터페이스 SessionTransport의 모든 구상 구현체(TCP/WebSocket)로 분기합니다.","category":"core","callSites":[{"callSiteId":"cs_1","linkKind":"type","line":126,"relativeLine":0,"column":10,"endColumn":24,"calleeText":"AppSessionBase","expressionText":"AppSessionBase","declaredSymbol":"AppSessionBase","dispatchKind":"type","targetSymbolIds":["go:network/session.go#AppSessionBase@L84"],"edgeNote":""},{"callSiteId":"cs_2","linkKind":"member","line":127,"relativeLine":1,"column":12,"endColumn":13,"calleeText":"s","expressionText":"s","declaredSymbol":"s","dispatchKind":"member","targetSymbolIds":["go:network/session.go#AppSessionBase@L84"],"edgeNote":""},{"callSiteId":"cs_3","linkKind":"member","line":127,"relativeLine":1,"column":14,"endColumn":23,"calleeText":"transport","expressionText":"transport","declaredSymbol":"transport","dispatchKind":"interface","targetSymbolIds":["go:network/session.go#TcpSessionTransport@L53","go:network/session.go#WebSocketSessionTransport@L70","go:network/session.go#AppSessionBase@L84"],"targetMemberLines":{"go:network/session.go#AppSessionBase@L84":86},"edgeNote":""},{"callSiteId":"cs_4","linkKind":"call","line":127,"relativeLine":1,"column":24,"endColumn":34,"calleeText":"TrySendRaw","expressionText":"s.transport.TrySendRaw(segment)","declaredSymbol":"SessionTransport.TrySendRaw","dispatchKind":"interface","targetSymbolIds":["go:network/session.go#TcpSessionTransport.TrySendRaw@L55","go:network/session.go#WebSocketSessionTransport.TrySendRaw@L72"],"edgeNote":""}]},"go:network/session.go#AppSessionBase@L84":{"symbolId":"go:network/session.go#AppSessionBase@L84","name":"AppSessionBase","containingType":"samplegoserver/network","shortType":"","containingTypeSymbolId":null,"signature":"type AppSessionBase struct","kind":"Struct","modifiers":["public"],"implementedInterfaces":[],"overridesSymbol":null,"language":"go","filePath":"network/session.go","startLine":84,"endLine":89,"code":"type AppSessionBase struct {\n    connected bool\n    transport SessionTransport\n    SessionID string\n    Config    ServerConfig\n}","summary":"","category":"core","callSites":[{"callSiteId":"cs_1","linkKind":"type","line":86,"relativeLine":2,"column":15,"endColumn":31,"calleeText":"SessionTransport","expressionText":"SessionTransport","declaredSymbol":"SessionTransport","dispatchKind":"interface","targetSymbolIds":["go:network/session.go#TcpSessionTransport@L53","go:network/session.go#WebSocketSessionTransport@L70"],"edgeNote":""},{"callSiteId":"cs_2","linkKind":"type","line":88,"relativeLine":4,"column":15,"endColumn":27,"calleeText":"ServerConfig","expressionText":"ServerConfig","declaredSymbol":"ServerConfig","dispatchKind":"type","targetSymbolIds":["go:network/session.go#ServerConfig@L11"],"edgeNote":""}]},"go:network/session.go#ClientSession@L140":{"symbolId":"go:network/session.go#ClientSession@L140","name":"ClientSession","containingType":"samplegoserver/network","shortType":"","containingTypeSymbolId":null,"signature":"type ClientSession struct","kind":"Struct","modifiers":["public"],"implementedInterfaces":[],"overridesSymbol":null,"language":"go","filePath":"network/session.go","startLine":140,"endLine":142,"code":"type ClientSession struct {\n    *AppSessionBase\n}","summary":"","category":"core","callSites":[{"callSiteId":"cs_1","linkKind":"type","line":141,"relativeLine":1,"column":6,"endColumn":20,"calleeText":"AppSessionBase","expressionText":"AppSessionBase","declaredSymbol":"AppSessionBase","dispatchKind":"type","targetSymbolIds":["go:network/session.go#AppSessionBase@L84"],"edgeNote":""}]},"go:network/session.go#GameAppServer.GetSessionByID@L160":{"symbolId":"go:network/session.go#GameAppServer.GetSessionByID@L160","name":"GetSessionByID","containingType":"samplegoserver/network","shortType":"GameAppServer","containingTypeSymbolId":"go:network/session.go#GameAppServer@L150","signature":"func (srv *GameAppServer[TSession]) GetSessionByID(sessionID string) (TSession, bool)","kind":"Method","modifiers":["public"],"implementedInterfaces":[],"overridesSymbol":null,"language":"go","filePath":"network/session.go","startLine":160,"endLine":167,"code":"func (srv *GameAppServer[TSession]) GetSessionByID(sessionID string) (TSession, bool) {\n    var zero TSession\n    if sessionID == \"\" {\n        return zero, false\n    }\n    sess, ok := srv.sessionMap[sessionID]\n    return sess, ok\n}","summary":"임베딩된 제네릭 GameAppServer의 세션 맵에서 ClientSession을 조회합니다.","category":"core","callSites":[{"callSiteId":"cs_1","linkKind":"type","line":160,"relativeLine":0,"column":12,"endColumn":25,"calleeText":"GameAppServer","expressionText":"GameAppServer","declaredSymbol":"GameAppServer","dispatchKind":"type","targetSymbolIds":["go:network/session.go#GameAppServer@L150"],"edgeNote":""},{"callSiteId":"cs_2","linkKind":"member","line":165,"relativeLine":5,"column":17,"endColumn":20,"calleeText":"srv","expressionText":"srv","declaredSymbol":"srv","dispatchKind":"member","targetSymbolIds":["go:network/session.go#GameAppServer@L150"],"edgeNote":""},{"callSiteId":"cs_3","linkKind":"member","line":165,"relativeLine":5,"column":21,"endColumn":31,"calleeText":"sessionMap","expressionText":"sessionMap","declaredSymbol":"sessionMap","dispatchKind":"member","targetSymbolIds":["go:network/session.go#GameAppServer@L150"],"targetMemberLines":{"go:network/session.go#GameAppServer@L150":151},"edgeNote":""}]},"go:network/session.go#GameAppServer@L150":{"symbolId":"go:network/session.go#GameAppServer@L150","name":"GameAppServer","containingType":"samplegoserver/network","shortType":"","containingTypeSymbolId":null,"signature":"type GameAppServer[TSession any] struct","kind":"Struct","modifiers":["public"],"implementedInterfaces":[],"overridesSymbol":null,"language":"go","filePath":"network/session.go","startLine":150,"endLine":152,"code":"type GameAppServer[TSession any] struct {\n    sessionMap map[string]TSession\n}","summary":"","category":"core","callSites":[]},"go:network/session.go#NewSendRetryPolicy@L27":{"symbolId":"go:network/session.go#NewSendRetryPolicy@L27","name":"NewSendRetryPolicy","containingType":"samplegoserver/network","shortType":"","containingTypeSymbolId":null,"signature":"func NewSendRetryPolicy(timeoutMs int) SendRetryPolicy","kind":"Function","modifiers":["public"],"implementedInterfaces":[],"overridesSymbol":null,"language":"go","filePath":"network/session.go","startLine":27,"endLine":31,"code":"func NewSendRetryPolicy(timeoutMs int) SendRetryPolicy {\n    return SendRetryPolicy{\n        deadline: time.Now().Add(time.Duration(timeoutMs) * time.Millisecond),\n    }\n}","summary":"","category":"core","callSites":[{"callSiteId":"cs_1","linkKind":"type","line":27,"relativeLine":0,"column":40,"endColumn":55,"calleeText":"SendRetryPolicy","expressionText":"SendRetryPolicy","declaredSymbol":"SendRetryPolicy","dispatchKind":"type","targetSymbolIds":["go:network/session.go#SendRetryPolicy@L23"],"edgeNote":""},{"callSiteId":"cs_2","linkKind":"type","line":28,"relativeLine":1,"column":12,"endColumn":27,"calleeText":"SendRetryPolicy","expressionText":"SendRetryPolicy","declaredSymbol":"SendRetryPolicy","dispatchKind":"type","targetSymbolIds":["go:network/session.go#SendRetryPolicy@L23"],"edgeNote":""},{"callSiteId":"cs_3","linkKind":"member","line":29,"relativeLine":2,"column":9,"endColumn":17,"calleeText":"deadline","expressionText":"deadline","declaredSymbol":"deadline","dispatchKind":"member","targetSymbolIds":["go:network/session.go#SendRetryPolicy@L23"],"targetMemberLines":{"go:network/session.go#SendRetryPolicy@L23":24},"edgeNote":""}]},"go:network/session.go#SendRetryPolicy.CheckTimedOut@L41":{"symbolId":"go:network/session.go#SendRetryPolicy.CheckTimedOut@L41","name":"CheckTimedOut","containingType":"samplegoserver/network","shortType":"SendRetryPolicy","containingTypeSymbolId":"go:network/session.go#SendRetryPolicy@L23","signature":"func (p *SendRetryPolicy) CheckTimedOut() error","kind":"Method","modifiers":["public"],"implementedInterfaces":[],"overridesSymbol":null,"language":"go","filePath":"network/session.go","startLine":41,"endLine":46,"code":"func (p *SendRetryPolicy) CheckTimedOut() error {\n    if time.Now().After(p.deadline) {\n        return ErrSendTimedOut\n    }\n    return nil\n}","summary":"","category":"core","callSites":[{"callSiteId":"cs_1","linkKind":"type","line":41,"relativeLine":0,"column":10,"endColumn":25,"calleeText":"SendRetryPolicy","expressionText":"SendRetryPolicy","declaredSymbol":"SendRetryPolicy","dispatchKind":"type","targetSymbolIds":["go:network/session.go#SendRetryPolicy@L23"],"edgeNote":""},{"callSiteId":"cs_2","linkKind":"member","line":42,"relativeLine":1,"column":25,"endColumn":26,"calleeText":"p","expressionText":"p","declaredSymbol":"p","dispatchKind":"member","targetSymbolIds":["go:network/session.go#SendRetryPolicy@L23"],"edgeNote":""},{"callSiteId":"cs_3","linkKind":"member","line":42,"relativeLine":1,"column":27,"endColumn":35,"calleeText":"deadline","expressionText":"deadline","declaredSymbol":"deadline","dispatchKind":"member","targetSymbolIds":["go:network/session.go#SendRetryPolicy@L23"],"targetMemberLines":{"go:network/session.go#SendRetryPolicy@L23":24},"edgeNote":""}]},"go:network/session.go#SendRetryPolicy.SpinBeforeRetry@L33":{"symbolId":"go:network/session.go#SendRetryPolicy.SpinBeforeRetry@L33","name":"SpinBeforeRetry","containingType":"samplegoserver/network","shortType":"SendRetryPolicy","containingTypeSymbolId":"go:network/session.go#SendRetryPolicy@L23","signature":"func (p *SendRetryPolicy) SpinBeforeRetry(isConnected bool) bool","kind":"Method","modifiers":["public"],"implementedInterfaces":[],"overridesSymbol":null,"language":"go","filePath":"network/session.go","startLine":33,"endLine":39,"code":"func (p *SendRetryPolicy) SpinBeforeRetry(isConnected bool) bool {\n    if !isConnected {\n        return false\n    }\n    runtime.Gosched()\n    return true\n}","summary":"","category":"core","callSites":[{"callSiteId":"cs_1","linkKind":"type","line":33,"relativeLine":0,"column":10,"endColumn":25,"calleeText":"SendRetryPolicy","expressionText":"SendRetryPolicy","declaredSymbol":"SendRetryPolicy","dispatchKind":"type","targetSymbolIds":["go:network/session.go#SendRetryPolicy@L23"],"edgeNote":""}]},"go:network/session.go#SendRetryPolicy@L23":{"symbolId":"go:network/session.go#SendRetryPolicy@L23","name":"SendRetryPolicy","containingType":"samplegoserver/network","shortType":"","containingTypeSymbolId":null,"signature":"type SendRetryPolicy struct","kind":"Struct","modifiers":["public"],"implementedInterfaces":[],"overridesSymbol":null,"language":"go","filePath":"network/session.go","startLine":23,"endLine":25,"code":"type SendRetryPolicy struct {\n    deadline time.Time\n}","summary":"","category":"core","callSites":[]},"go:network/session.go#ServerConfig@L11":{"symbolId":"go:network/session.go#ServerConfig@L11","name":"ServerConfig","containingType":"samplegoserver/network","shortType":"","containingTypeSymbolId":null,"signature":"type ServerConfig struct","kind":"Struct","modifiers":["public"],"implementedInterfaces":[],"overridesSymbol":null,"language":"go","filePath":"network/session.go","startLine":11,"endLine":14,"code":"type ServerConfig struct {\n    MaxConnectionNumber int\n    SendTimeOutMs       int\n}","summary":"","category":"core","callSites":[]},"go:network/session.go#TcpSessionTransport.DisconnectTransport@L66":{"symbolId":"go:network/session.go#TcpSessionTransport.DisconnectTransport@L66","name":"DisconnectTransport","containingType":"samplegoserver/network","shortType":"TcpSessionTransport","containingTypeSymbolId":"go:network/session.go#TcpSessionTransport@L53","signature":"func (t *TcpSessionTransport) DisconnectTransport()","kind":"Method","modifiers":["public"],"implementedInterfaces":["SessionTransport.DisconnectTransport"],"overridesSymbol":null,"language":"go","filePath":"network/session.go","startLine":66,"endLine":68,"code":"func (t *TcpSessionTransport) DisconnectTransport() {\n    // Close underlying TCP connection\n}","summary":"","category":"core","callSites":[{"callSiteId":"cs_1","linkKind":"type","line":66,"relativeLine":0,"column":10,"endColumn":29,"calleeText":"TcpSessionTransport","expressionText":"TcpSessionTransport","declaredSymbol":"TcpSessionTransport","dispatchKind":"type","targetSymbolIds":["go:network/session.go#TcpSessionTransport@L53"],"edgeNote":""}]},"go:network/session.go#TcpSessionTransport.TrySendRaw@L55":{"symbolId":"go:network/session.go#TcpSessionTransport.TrySendRaw@L55","name":"TrySendRaw","containingType":"samplegoserver/network","shortType":"TcpSessionTransport","containingTypeSymbolId":"go:network/session.go#TcpSessionTransport@L53","signature":"func (t *TcpSessionTransport) TrySendRaw(payload []byte) bool","kind":"Method","modifiers":["public"],"implementedInterfaces":["SessionTransport.TrySendRaw"],"overridesSymbol":null,"language":"go","filePath":"network/session.go","startLine":55,"endLine":60,"code":"func (t *TcpSessionTransport) TrySendRaw(payload []byte) bool {\n    if len(payload) == 0 {\n        return true\n    }\n    return t.flushSocketBuffer(payload)\n}","summary":"TCP 소켓 버퍼를 플러시하는 전송 구조체 구현입니다.","category":"core","callSites":[{"callSiteId":"cs_1","linkKind":"type","line":55,"relativeLine":0,"column":10,"endColumn":29,"calleeText":"TcpSessionTransport","expressionText":"TcpSessionTransport","declaredSymbol":"TcpSessionTransport","dispatchKind":"type","targetSymbolIds":["go:network/session.go#TcpSessionTransport@L53"],"edgeNote":""},{"callSiteId":"cs_2","linkKind":"member","line":59,"relativeLine":4,"column":12,"endColumn":13,"calleeText":"t","expressionText":"t","declaredSymbol":"t","dispatchKind":"member","targetSymbolIds":["go:network/session.go#TcpSessionTransport@L53"],"edgeNote":""},{"callSiteId":"cs_3","linkKind":"call","line":59,"relativeLine":4,"column":14,"endColumn":31,"calleeText":"flushSocketBuffer","expressionText":"t.flushSocketBuffer(payload)","declaredSymbol":"TcpSessionTransport.flushSocketBuffer","dispatchKind":"direct","targetSymbolIds":["go:network/session.go#TcpSessionTransport.flushSocketBuffer@L62"],"edgeNote":""}]},"go:network/session.go#TcpSessionTransport.flushSocketBuffer@L62":{"symbolId":"go:network/session.go#TcpSessionTransport.flushSocketBuffer@L62","name":"flushSocketBuffer","containingType":"samplegoserver/network","shortType":"TcpSessionTransport","containingTypeSymbolId":"go:network/session.go#TcpSessionTransport@L53","signature":"func (t *TcpSessionTransport) flushSocketBuffer(payload []byte) bool","kind":"Method","modifiers":["private"],"implementedInterfaces":[],"overridesSymbol":null,"language":"go","filePath":"network/session.go","startLine":62,"endLine":64,"code":"func (t *TcpSessionTransport) flushSocketBuffer(payload []byte) bool {\n    return payload != nil\n}","summary":"","category":"core","callSites":[{"callSiteId":"cs_1","linkKind":"type","line":62,"relativeLine":0,"column":10,"endColumn":29,"calleeText":"TcpSessionTransport","expressionText":"TcpSessionTransport","declaredSymbol":"TcpSessionTransport","dispatchKind":"type","targetSymbolIds":["go:network/session.go#TcpSessionTransport@L53"],"edgeNote":""}]},"go:network/session.go#TcpSessionTransport@L53":{"symbolId":"go:network/session.go#TcpSessionTransport@L53","name":"TcpSessionTransport","containingType":"samplegoserver/network","shortType":"","containingTypeSymbolId":null,"signature":"type TcpSessionTransport struct{}","kind":"Struct","modifiers":["public"],"implementedInterfaces":["SessionTransport"],"overridesSymbol":null,"language":"go","filePath":"network/session.go","startLine":53,"endLine":53,"code":"type TcpSessionTransport struct{}","summary":"","category":"core","callSites":[]},"go:network/session.go#WebSocketSessionTransport.DisconnectTransport@L80":{"symbolId":"go:network/session.go#WebSocketSessionTransport.DisconnectTransport@L80","name":"DisconnectTransport","containingType":"samplegoserver/network","shortType":"WebSocketSessionTransport","containingTypeSymbolId":"go:network/session.go#WebSocketSessionTransport@L70","signature":"func (t *WebSocketSessionTransport) DisconnectTransport()","kind":"Method","modifiers":["public"],"implementedInterfaces":["SessionTransport.DisconnectTransport"],"overridesSymbol":null,"language":"go","filePath":"network/session.go","startLine":80,"endLine":82,"code":"func (t *WebSocketSessionTransport) DisconnectTransport() {\n    // Send WebSocket close frame\n}","summary":"","category":"core","callSites":[{"callSiteId":"cs_1","linkKind":"type","line":80,"relativeLine":0,"column":10,"endColumn":35,"calleeText":"WebSocketSessionTransport","expressionText":"WebSocketSessionTransport","declaredSymbol":"WebSocketSessionTransport","dispatchKind":"type","targetSymbolIds":["go:network/session.go#WebSocketSessionTransport@L70"],"edgeNote":""}]},"go:network/session.go#WebSocketSessionTransport.TrySendRaw@L72":{"symbolId":"go:network/session.go#WebSocketSessionTransport.TrySendRaw@L72","name":"TrySendRaw","containingType":"samplegoserver/network","shortType":"WebSocketSessionTransport","containingTypeSymbolId":"go:network/session.go#WebSocketSessionTransport@L70","signature":"func (t *WebSocketSessionTransport) TrySendRaw(payload []byte) bool","kind":"Method","modifiers":["public"],"implementedInterfaces":["SessionTransport.TrySendRaw"],"overridesSymbol":null,"language":"go","filePath":"network/session.go","startLine":72,"endLine":74,"code":"func (t *WebSocketSessionTransport) TrySendRaw(payload []byte) bool {\n    return t.sendWebSocketFrame(payload)\n}","summary":"WebSocket 프레임을 송신하는 전송 구조체 구현입니다.","category":"core","callSites":[{"callSiteId":"cs_1","linkKind":"type","line":72,"relativeLine":0,"column":10,"endColumn":35,"calleeText":"WebSocketSessionTransport","expressionText":"WebSocketSessionTransport","declaredSymbol":"WebSocketSessionTransport","dispatchKind":"type","targetSymbolIds":["go:network/session.go#WebSocketSessionTransport@L70"],"edgeNote":""},{"callSiteId":"cs_2","linkKind":"member","line":73,"relativeLine":1,"column":12,"endColumn":13,"calleeText":"t","expressionText":"t","declaredSymbol":"t","dispatchKind":"member","targetSymbolIds":["go:network/session.go#WebSocketSessionTransport@L70"],"edgeNote":""},{"callSiteId":"cs_3","linkKind":"call","line":73,"relativeLine":1,"column":14,"endColumn":32,"calleeText":"sendWebSocketFrame","expressionText":"t.sendWebSocketFrame(payload)","declaredSymbol":"WebSocketSessionTransport.sendWebSocketFrame","dispatchKind":"direct","targetSymbolIds":["go:network/session.go#WebSocketSessionTransport.sendWebSocketFrame@L76"],"edgeNote":""}]},"go:network/session.go#WebSocketSessionTransport.sendWebSocketFrame@L76":{"symbolId":"go:network/session.go#WebSocketSessionTransport.sendWebSocketFrame@L76","name":"sendWebSocketFrame","containingType":"samplegoserver/network","shortType":"WebSocketSessionTransport","containingTypeSymbolId":"go:network/session.go#WebSocketSessionTransport@L70","signature":"func (t *WebSocketSessionTransport) sendWebSocketFrame(payload []byte) bool","kind":"Method","modifiers":["private"],"implementedInterfaces":[],"overridesSymbol":null,"language":"go","filePath":"network/session.go","startLine":76,"endLine":78,"code":"func (t *WebSocketSessionTransport) sendWebSocketFrame(payload []byte) bool {\n    return len(payload) >= 0\n}","summary":"","category":"core","callSites":[{"callSiteId":"cs_1","linkKind":"type","line":76,"relativeLine":0,"column":10,"endColumn":35,"calleeText":"WebSocketSessionTransport","expressionText":"WebSocketSessionTransport","declaredSymbol":"WebSocketSessionTransport","dispatchKind":"type","targetSymbolIds":["go:network/session.go#WebSocketSessionTransport@L70"],"edgeNote":""}]},"go:network/session.go#WebSocketSessionTransport@L70":{"symbolId":"go:network/session.go#WebSocketSessionTransport@L70","name":"WebSocketSessionTransport","containingType":"samplegoserver/network","shortType":"","containingTypeSymbolId":null,"signature":"type WebSocketSessionTransport struct{}","kind":"Struct","modifiers":["public"],"implementedInterfaces":["SessionTransport"],"overridesSymbol":null,"language":"go","filePath":"network/session.go","startLine":70,"endLine":70,"code":"type WebSocketSessionTransport struct{}","summary":"","category":"core","callSites":[]},"go:packets/packet.go#LoginPacketHandler@L74":{"symbolId":"go:packets/packet.go#LoginPacketHandler@L74","name":"LoginPacketHandler","containingType":"samplegoserver/packets","shortType":"","containingTypeSymbolId":null,"signature":"type LoginPacketHandler struct","kind":"Struct","modifiers":["public"],"implementedInterfaces":["PacketHandler"],"overridesSymbol":null,"language":"go","filePath":"packets/packet.go","startLine":74,"endLine":76,"code":"type LoginPacketHandler struct {\n    sendFunc func(sessionID string, payload []byte) bool\n}","summary":"","category":"logger","callSites":[]},"go:packets/packet.go#PacketID@L7":{"symbolId":"go:packets/packet.go#PacketID@L7","name":"PacketID","containingType":"samplegoserver/packets","shortType":"","containingTypeSymbolId":null,"signature":"type PacketID uint16","kind":"TypeAlias","modifiers":["public"],"implementedInterfaces":[],"overridesSymbol":null,"language":"go","filePath":"packets/packet.go","startLine":7,"endLine":7,"code":"type PacketID uint16","summary":"","category":"core","callSites":[]},"go:packets/packet.go#PacketProcessor@L119":{"symbolId":"go:packets/packet.go#PacketProcessor@L119","name":"PacketProcessor","containingType":"samplegoserver/packets","shortType":"","containingTypeSymbolId":null,"signature":"type PacketProcessor struct","kind":"Struct","modifiers":["public"],"implementedInterfaces":[],"overridesSymbol":null,"language":"go","filePath":"packets/packet.go","startLine":119,"endLine":122,"code":"type PacketProcessor struct {\n    handlerMap map[PacketID]PacketHandler\n    packetCh   chan ServerPacket\n}","summary":"","category":"core","callSites":[{"callSiteId":"cs_1","linkKind":"type","line":120,"relativeLine":1,"column":20,"endColumn":28,"calleeText":"PacketID","expressionText":"PacketID","declaredSymbol":"PacketID","dispatchKind":"type","targetSymbolIds":["go:packets/packet.go#PacketID@L7"],"edgeNote":""},{"callSiteId":"cs_2","linkKind":"type","line":120,"relativeLine":1,"column":29,"endColumn":42,"calleeText":"PacketHandler","expressionText":"PacketHandler","declaredSymbol":"PacketHandler","dispatchKind":"interface","targetSymbolIds":["go:packets/packet.go#LoginPacketHandler@L74","go:packets/packet.go#RoomChatPacketHandler@L98"],"edgeNote":""},{"callSiteId":"cs_3","linkKind":"type","line":121,"relativeLine":2,"column":21,"endColumn":33,"calleeText":"ServerPacket","expressionText":"ServerPacket","declaredSymbol":"ServerPacket","dispatchKind":"type","targetSymbolIds":["go:packets/packet.go#ServerPacket@L14"],"edgeNote":""}]},"go:packets/packet.go#Room@L47":{"symbolId":"go:packets/packet.go#Room@L47","name":"Room","containingType":"samplegoserver/packets","shortType":"","containingTypeSymbolId":null,"signature":"type Room struct","kind":"Struct","modifiers":["public"],"implementedInterfaces":[],"overridesSymbol":null,"language":"go","filePath":"packets/packet.go","startLine":47,"endLine":49,"code":"type Room struct {\n    RoomNumber int\n}","summary":"","category":"core","callSites":[]},"go:packets/packet.go#RoomChatPacketHandler@L98":{"symbolId":"go:packets/packet.go#RoomChatPacketHandler@L98","name":"RoomChatPacketHandler","containingType":"samplegoserver/packets","shortType":"","containingTypeSymbolId":null,"signature":"type RoomChatPacketHandler struct","kind":"Struct","modifiers":["public"],"implementedInterfaces":["PacketHandler"],"overridesSymbol":null,"language":"go","filePath":"packets/packet.go","startLine":98,"endLine":100,"code":"type RoomChatPacketHandler struct {\n    rooms []*Room\n}","summary":"","category":"handler","callSites":[{"callSiteId":"cs_1","linkKind":"type","line":99,"relativeLine":1,"column":14,"endColumn":18,"calleeText":"Room","expressionText":"Room","declaredSymbol":"Room","dispatchKind":"type","targetSymbolIds":["go:packets/packet.go#Room@L47"],"edgeNote":""}]},"go:packets/packet.go#RoomManager@L57":{"symbolId":"go:packets/packet.go#RoomManager@L57","name":"RoomManager","containingType":"samplegoserver/packets","shortType":"","containingTypeSymbolId":null,"signature":"type RoomManager struct","kind":"Struct","modifiers":["public"],"implementedInterfaces":[],"overridesSymbol":null,"language":"go","filePath":"packets/packet.go","startLine":57,"endLine":59,"code":"type RoomManager struct {\n    rooms []*Room\n}","summary":"","category":"core","callSites":[{"callSiteId":"cs_1","linkKind":"type","line":58,"relativeLine":1,"column":14,"endColumn":18,"calleeText":"Room","expressionText":"Room","declaredSymbol":"Room","dispatchKind":"type","targetSymbolIds":["go:packets/packet.go#Room@L47"],"edgeNote":""}]},"go:packets/packet.go#ServerPacket@L14":{"symbolId":"go:packets/packet.go#ServerPacket@L14","name":"ServerPacket","containingType":"samplegoserver/packets","shortType":"","containingTypeSymbolId":null,"signature":"type ServerPacket struct","kind":"Struct","modifiers":["public"],"implementedInterfaces":[],"overridesSymbol":null,"language":"go","filePath":"packets/packet.go","startLine":14,"endLine":18,"code":"type ServerPacket struct {\n    SessionID string\n    ID        PacketID\n    Body      []byte\n}","summary":"","category":"core","callSites":[{"callSiteId":"cs_1","linkKind":"type","line":16,"relativeLine":2,"column":15,"endColumn":23,"calleeText":"PacketID","expressionText":"PacketID","declaredSymbol":"PacketID","dispatchKind":"type","targetSymbolIds":["go:packets/packet.go#PacketID@L7"],"edgeNote":""}]}},"nodes":[{"nodeId":"node_1","symbolId":"go:main_server.go#MainServer.SendData@L58","parentNodeId":null,"viaCallSiteId":null,"linkKind":"root","viaLine":null,"viaCalleeText":null,"highlightLine":null,"dispatchKind":"root","declaredSymbol":null,"implementationIndex":1,"implementationCount":1,"depth":0,"isDuplicate":false,"isCycle":false,"primaryNodeId":null,"initiallyCollapsed":false,"edgeNote":"","childNodeIds":["node_2","node_3","node_14","node_16","node_18","node_19"]},{"nodeId":"node_2","symbolId":"go:network/session.go#GameAppServer.GetSessionByID@L160","parentNodeId":"node_1","viaCallSiteId":"cs_4","linkKind":"call","viaLine":59,"viaCalleeText":"GetSessionByID","highlightLine":null,"dispatchKind":"direct","declaredSymbol":"GameAppServer.GetSessionByID","implementationIndex":1,"implementationCount":1,"depth":1,"isDuplicate":false,"isCycle":false,"primaryNodeId":null,"initiallyCollapsed":false,"edgeNote":"","childNodeIds":[]},{"nodeId":"node_3","symbolId":"go:network/session.go#AppSessionBase.Send@L100","parentNodeId":"node_1","viaCallSiteId":"cs_7","linkKind":"call","viaLine":64,"viaCalleeText":"Send","highlightLine":null,"dispatchKind":"direct","declaredSymbol":"AppSessionBase.Send","implementationIndex":1,"implementationCount":1,"depth":1,"isDuplicate":false,"isCycle":false,"primaryNodeId":null,"initiallyCollapsed":false,"edgeNote":"","childNodeIds":["node_4"]},{"nodeId":"node_4","symbolId":"go:network/session.go#AppSessionBase.internalSend@L105","parentNodeId":"node_3","viaCallSiteId":"cs_3","linkKind":"call","viaLine":102,"viaCalleeText":"internalSend","highlightLine":null,"dispatchKind":"direct","declaredSymbol":"AppSessionBase.internalSend","implementationIndex":1,"implementationCount":1,"depth":2,"isDuplicate":false,"isCycle":false,"primaryNodeId":null,"initiallyCollapsed":false,"edgeNote":"","childNodeIds":["node_5","node_10","node_11","node_12","node_13"]},{"nodeId":"node_5","symbolId":"go:network/session.go#AppSessionBase.internalTrySend@L126","parentNodeId":"node_4","viaCallSiteId":"cs_5","linkKind":"call","viaLine":110,"viaCalleeText":"internalTrySend","highlightLine":null,"dispatchKind":"direct","declaredSymbol":"AppSessionBase.internalTrySend","implementationIndex":1,"implementationCount":1,"depth":3,"isDuplicate":false,"isCycle":false,"primaryNodeId":null,"initiallyCollapsed":false,"edgeNote":"","childNodeIds":["node_6","node_8"]},{"nodeId":"node_6","symbolId":"go:network/session.go#TcpSessionTransport.TrySendRaw@L55","parentNodeId":"node_5","viaCallSiteId":"cs_4","linkKind":"call","viaLine":127,"viaCalleeText":"TrySendRaw","highlightLine":null,"dispatchKind":"interface","declaredSymbol":"SessionTransport.TrySendRaw","implementationIndex":1,"implementationCount":2,"depth":4,"isDuplicate":false,"isCycle":false,"primaryNodeId":null,"initiallyCollapsed":false,"edgeNote":"","childNodeIds":["node_7"]},{"nodeId":"node_7","symbolId":"go:network/session.go#TcpSessionTransport.flushSocketBuffer@L62","parentNodeId":"node_6","viaCallSiteId":"cs_3","linkKind":"call","viaLine":59,"viaCalleeText":"flushSocketBuffer","highlightLine":null,"dispatchKind":"direct","declaredSymbol":"TcpSessionTransport.flushSocketBuffer","implementationIndex":1,"implementationCount":1,"depth":5,"isDuplicate":false,"isCycle":false,"primaryNodeId":null,"initiallyCollapsed":false,"edgeNote":"","childNodeIds":[]},{"nodeId":"node_8","symbolId":"go:network/session.go#WebSocketSessionTransport.TrySendRaw@L72","parentNodeId":"node_5","viaCallSiteId":"cs_4","linkKind":"call","viaLine":127,"viaCalleeText":"TrySendRaw","highlightLine":null,"dispatchKind":"interface","declaredSymbol":"SessionTransport.TrySendRaw","implementationIndex":2,"implementationCount":2,"depth":4,"isDuplicate":false,"isCycle":false,"primaryNodeId":null,"initiallyCollapsed":false,"edgeNote":"","childNodeIds":["node_9"]},{"nodeId":"node_9","symbolId":"go:network/session.go#WebSocketSessionTransport.sendWebSocketFrame@L76","parentNodeId":"node_8","viaCallSiteId":"cs_3","linkKind":"call","viaLine":73,"viaCalleeText":"sendWebSocketFrame","highlightLine":null,"dispatchKind":"direct","declaredSymbol":"WebSocketSessionTransport.sendWebSocketFrame","implementationIndex":1,"implementationCount":1,"depth":5,"isDuplicate":false,"isCycle":false,"primaryNodeId":null,"initiallyCollapsed":false,"edgeNote":"","childNodeIds":[]},{"nodeId":"node_10","symbolId":"go:network/session.go#NewSendRetryPolicy@L27","parentNodeId":"node_4","viaCallSiteId":"cs_7","linkKind":"call","viaLine":114,"viaCalleeText":"NewSendRetryPolicy","highlightLine":null,"dispatchKind":"direct","declaredSymbol":"NewSendRetryPolicy","implementationIndex":1,"implementationCount":1,"depth":3,"isDuplicate":false,"isCycle":false,"primaryNodeId":null,"initiallyCollapsed":false,"edgeNote":"","childNodeIds":[]},{"nodeId":"node_11","symbolId":"go:network/session.go#SendRetryPolicy.SpinBeforeRetry@L33","parentNodeId":"node_4","viaCallSiteId":"cs_12","linkKind":"call","viaLine":115,"viaCalleeText":"SpinBeforeRetry","highlightLine":null,"dispatchKind":"direct","declaredSymbol":"SendRetryPolicy.SpinBeforeRetry","implementationIndex":1,"implementationCount":1,"depth":3,"isDuplicate":false,"isCycle":false,"primaryNodeId":null,"initiallyCollapsed":false,"edgeNote":"","childNodeIds":[]},{"nodeId":"node_12","symbolId":"go:network/session.go#AppSessionBase.internalTrySend@L126","parentNodeId":"node_4","viaCallSiteId":"cs_16","linkKind":"call","viaLine":116,"viaCalleeText":"internalTrySend","highlightLine":null,"dispatchKind":"direct","declaredSymbol":"AppSessionBase.internalTrySend","implementationIndex":1,"implementationCount":1,"depth":3,"isDuplicate":true,"isCycle":false,"primaryNodeId":"node_5","initiallyCollapsed":true,"edgeNote":"","childNodeIds":[]},{"nodeId":"node_13","symbolId":"go:network/session.go#SendRetryPolicy.CheckTimedOut@L41","parentNodeId":"node_4","viaCallSiteId":"cs_18","linkKind":"call","viaLine":119,"viaCalleeText":"CheckTimedOut","highlightLine":null,"dispatchKind":"direct","declaredSymbol":"SendRetryPolicy.CheckTimedOut","implementationIndex":1,"implementationCount":1,"depth":3,"isDuplicate":false,"isCycle":false,"primaryNodeId":null,"initiallyCollapsed":false,"edgeNote":"","childNodeIds":[]},{"nodeId":"node_14","symbolId":"go:logging/logger.go#ConsoleServerLogger.Error@L20","parentNodeId":"node_1","viaCallSiteId":"cs_9","linkKind":"call","viaLine":66,"viaCalleeText":"Error","highlightLine":null,"dispatchKind":"interface","declaredSymbol":"ServerLogger.Error","implementationIndex":1,"implementationCount":2,"depth":1,"isDuplicate":false,"isCycle":false,"primaryNodeId":null,"initiallyCollapsed":false,"edgeNote":"","childNodeIds":["node_15"]},{"nodeId":"node_15","symbolId":"go:logging/logger.go#ConsoleServerLogger.writeFormatted@L24","parentNodeId":"node_14","viaCallSiteId":"cs_3","linkKind":"call","viaLine":21,"viaCalleeText":"writeFormatted","highlightLine":null,"dispatchKind":"direct","declaredSymbol":"ConsoleServerLogger.writeFormatted","implementationIndex":1,"implementationCount":1,"depth":2,"isDuplicate":false,"isCycle":false,"primaryNodeId":null,"initiallyCollapsed":false,"edgeNote":"","childNodeIds":[]},{"nodeId":"node_16","symbolId":"go:logging/logger.go#FileServerLogger.Error@L36","parentNodeId":"node_1","viaCallSiteId":"cs_9","linkKind":"call","viaLine":66,"viaCalleeText":"Error","highlightLine":null,"dispatchKind":"interface","declaredSymbol":"ServerLogger.Error","implementationIndex":2,"implementationCount":2,"depth":1,"isDuplicate":false,"isCycle":false,"primaryNodeId":null,"initiallyCollapsed":false,"edgeNote":"","childNodeIds":["node_17"]},{"nodeId":"node_17","symbolId":"go:logging/logger.go#FileServerLogger.appendLine@L40","parentNodeId":"node_16","viaCallSiteId":"cs_3","linkKind":"call","viaLine":37,"viaCalleeText":"appendLine","highlightLine":null,"dispatchKind":"direct","declaredSymbol":"FileServerLogger.appendLine","implementationIndex":1,"implementationCount":1,"depth":2,"isDuplicate":false,"isCycle":false,"primaryNodeId":null,"initiallyCollapsed":false,"edgeNote":"","childNodeIds":[]},{"nodeId":"node_18","symbolId":"go:network/session.go#AppSessionBase.SendEndWhenSendingTimeOut@L130","parentNodeId":"node_1","viaCallSiteId":"cs_11","linkKind":"call","viaLine":67,"viaCalleeText":"SendEndWhenSendingTimeOut","highlightLine":null,"dispatchKind":"direct","declaredSymbol":"AppSessionBase.SendEndWhenSendingTimeOut","implementationIndex":1,"implementationCount":1,"depth":1,"isDuplicate":false,"isCycle":false,"primaryNodeId":null,"initiallyCollapsed":false,"edgeNote":"","childNodeIds":[]},{"nodeId":"node_19","symbolId":"go:network/session.go#AppSessionBase.Close@L134","parentNodeId":"node_1","viaCallSiteId":"cs_13","linkKind":"call","viaLine":68,"viaCalleeText":"Close","highlightLine":null,"dispatchKind":"direct","declaredSymbol":"AppSessionBase.Close","implementationIndex":1,"implementationCount":1,"depth":1,"isDuplicate":false,"isCycle":false,"primaryNodeId":null,"initiallyCollapsed":false,"edgeNote":"","childNodeIds":["node_20","node_21"]},{"nodeId":"node_20","symbolId":"go:network/session.go#TcpSessionTransport.DisconnectTransport@L66","parentNodeId":"node_19","viaCallSiteId":"cs_6","linkKind":"call","viaLine":136,"viaCalleeText":"DisconnectTransport","highlightLine":null,"dispatchKind":"interface","declaredSymbol":"SessionTransport.DisconnectTransport","implementationIndex":1,"implementationCount":2,"depth":2,"isDuplicate":false,"isCycle":false,"primaryNodeId":null,"initiallyCollapsed":false,"edgeNote":"","childNodeIds":[]},{"nodeId":"node_21","symbolId":"go:network/session.go#WebSocketSessionTransport.DisconnectTransport@L80","parentNodeId":"node_19","viaCallSiteId":"cs_6","linkKind":"call","viaLine":136,"viaCalleeText":"DisconnectTransport","highlightLine":null,"dispatchKind":"interface","declaredSymbol":"SessionTransport.DisconnectTransport","implementationIndex":2,"implementationCount":2,"depth":2,"isDuplicate":false,"isCycle":false,"primaryNodeId":null,"initiallyCollapsed":false,"edgeNote":"","childNodeIds":[]}]}</script>
+
+  <script>
+    (() => {
+      "use strict";
+
+      const rawJsonEl = document.getElementById("code-drill-data");
+      const GRAPH = JSON.parse(rawJsonEl.textContent);
+
+      // Runtime state (supports persisted viewState when saved as HTML)
+      const savedView = GRAPH.viewState || null;
+      const state = {
+        zoom: savedView?.zoom ?? 1.0,
+        layoutMode: savedView?.layoutMode ?? "hybrid", // "hybrid" (down+right) | "vertical" (down) | "horizontal" (right)
+        edgeMode: savedView?.edgeMode ?? "orthogonal", // "orthogonal" | "curved" | "straight"
+        showSummaries: savedView?.showSummaries ?? true,
+        theme: savedView?.theme ?? "light",
+        nodesById: new Map(),
+        nodeStates: new Map(), // nodeId -> { visible, x, y, width, height, userMoved, userResized, layoutDir }
+        cardElements: new Map(), // nodeId -> HTMLElement
+        focusedNodeId: null,
+        dynamicNodeCounter: 10000
+      };
+
+      const viewport = document.getElementById("viewport");
+      const canvasSizer = document.getElementById("canvasSizer");
+      const canvasStage = document.getElementById("canvasStage");
+      const nodesContainer = document.getElementById("nodesContainer");
+      const edgesSvg = document.getElementById("edgesSvg");
+      const tooltipEl = document.getElementById("tooltip");
+
+      const KEYWORDS = new Set([
+        "public","private","protected","internal","static","virtual","override","abstract","sealed","readonly","const",
+        "class","struct","interface","enum","record","namespace","using","new","return","if","else","switch","case",
+        "while","for","foreach","in","do","break","continue","try","catch","finally","throw","async","await","var",
+        "void","bool","byte","short","ushort","int","uint","long","ulong","float","double","decimal","string","char",
+        "object","null","true","false","this","base","out","ref","params","where","is","as","typeof","nameof","lock",
+        "func","package","import","defer","go","chan","select","type","map","let","export","function","impl","fn","mut","pub",
+        "declare","implements","extends","keyof","infer","satisfies","unknown","never","any","undefined","number","boolean",
+        "symbol","bigint","from","of","get","set","constructor","super","yield","default",
+        "range","fallthrough","goto","nil","error","rune","uintptr","float32","float64","int8","int16","int32","int64","uint8","uint16","uint32","uint64"
+      ]);
+
+      function init() {
+        document.getElementById("flowTitle").textContent = GRAPH.metadata?.title || "코드 흐름 분석";
+        document.getElementById("flowQuery").textContent = GRAPH.metadata?.query ? `요청: "${GRAPH.metadata.query}"` : "";
+
+        if (GRAPH.metadata?.summary) {
+          const ovBar = document.getElementById("overviewBar");
+          document.getElementById("overviewText").textContent = `흐름 요약: ${GRAPH.metadata.summary}`;
+          ovBar.classList.remove("hidden");
+          viewport.classList.add("with-overview");
+        }
+
+        // Index initial nodes
+        for (const n of (GRAPH.nodes || [])) {
+          if (!n.childNodeIds) n.childNodeIds = [];
+          state.nodesById.set(n.nodeId, n);
+          const numericSuffix = parseInt(String(n.nodeId).replace(/\D+/g, ""), 10);
+          if (!Number.isNaN(numericSuffix) && numericSuffix >= state.dynamicNodeCounter) {
+            state.dynamicNodeCounter = numericSuffix + 1;
+          }
+        }
+
+        if (savedView?.nodeStates) {
+          for (const [nid, ns] of Object.entries(savedView.nodeStates)) {
+            if (state.nodesById.has(nid)) {
+              state.nodeStates.set(nid, { ...ns });
+            }
+          }
+        } else {
+          applyInitialVisibilityRule();
+        }
+
+        applyTheme(state.theme);
+        applySummaryVisibility(state.showSummaries);
+        updateLayoutModeLabel();
+        updateEdgeModeLabel();
+
+        renderAllVisibleCards();
+        if (!savedView?.nodeStates) {
+          computeTreeLayout(true);
+        } else {
+          applyPositionsToDom();
+          updateCanvasBounds();
+          renderEdges();
+        }
+
+        applyZoom(state.zoom);
+        if (savedView?.scrollLeft != null) {
+          viewport.scrollLeft = savedView.scrollLeft;
+          viewport.scrollTop = savedView.scrollTop;
+        } else {
+          viewport.scrollLeft = 0;
+          viewport.scrollTop = 0;
+        }
+
+        bindToolbarEvents();
+        bindCanvasPanAndZoom();
+      }
+
+      function applyInitialVisibilityRule() {
+        state.nodeStates.clear();
+        const roots = GRAPH.metadata?.rootNodeIds || [];
+
+        function walk(nodeId, parentVisible) {
+          const node = state.nodesById.get(nodeId);
+          if (!node) return;
+          const visible = parentVisible && !node.initiallyCollapsed;
+          state.nodeStates.set(nodeId, {
+            visible,
+            x: 60,
+            y: 60,
+            width: null,
+            height: null,
+            userMoved: false,
+            userResized: false
+          });
+          for (const cid of node.childNodeIds) {
+            walk(cid, visible);
+          }
+        }
+
+        for (const rid of roots) {
+          walk(rid, true);
+        }
+      }
+
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;");
+      }
+
+      function highlightSyntaxSegment(text) {
+        if (!text) return "";
+        const tokenRegex = /(\/\/.*$)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`)|(\b\d+(?:\.\d+)?\b)|(\b[A-Za-z_][A-Za-z0-9_]*\b)/g;
+        let result = "";
+        let lastIndex = 0;
+        let match;
+
+        while ((match = tokenRegex.exec(text)) !== null) {
+          if (match.index > lastIndex) {
+            result += escapeHtml(text.slice(lastIndex, match.index));
+          }
+          const [full, comment, strLit, numLit, ident] = match;
+          if (comment !== undefined) {
+            result += `<span class="tok-cmt">${escapeHtml(full)}</span>`;
+          } else if (strLit !== undefined) {
+            result += `<span class="tok-str">${escapeHtml(full)}</span>`;
+          } else if (numLit !== undefined) {
+            result += `<span class="tok-num">${escapeHtml(full)}</span>`;
+          } else if (ident !== undefined) {
+            if (KEYWORDS.has(ident)) {
+              result += `<span class="tok-kw">${escapeHtml(full)}</span>`;
+            } else if (/^[A-Z]/.test(ident)) {
+              result += `<span class="tok-ty">${escapeHtml(full)}</span>`;
+            } else {
+              result += escapeHtml(full);
+            }
+          }
+          lastIndex = tokenRegex.lastIndex;
+        }
+
+        if (lastIndex < text.length) {
+          result += escapeHtml(text.slice(lastIndex));
+        }
+        return result;
+      }
+
+      // Ensure dynamic child TreeNodes exist when expanding a node (for duplicate/cycle nodes)
+      function ensureChildrenMaterializedForCallSite(parentNode, callSite) {
+        let childrenForSite = parentNode.childNodeIds
+          .map(cid => state.nodesById.get(cid))
+          .filter(Boolean)
+          .filter(c => c.viaCallSiteId === callSite.callSiteId);
+
+        if (childrenForSite.length > 0) {
+          return childrenForSite;
+        }
+
+        const totalImpls = (callSite.targetSymbolIds || []).length;
+        const created = [];
+        for (let i = 0; i < totalImpls; i++) {
+          const targetSymId = callSite.targetSymbolIds[i];
+          if (!GRAPH.definitions[targetSymId]) continue;
+
+          // Find first primary node of targetSymId if any
+          let primaryId = null;
+          for (const existing of state.nodesById.values()) {
+            if (existing.symbolId === targetSymId && !existing.isDuplicate) {
+              primaryId = existing.nodeId;
+              break;
+            }
+          }
+
+          const hlLine = callSite.targetMemberLines?.[targetSymId] ?? null;
+          const newId = `node_${state.dynamicNodeCounter++}`;
+          const newNode = {
+            nodeId: newId,
+            symbolId: targetSymId,
+            parentNodeId: parentNode.nodeId,
+            viaCallSiteId: callSite.callSiteId,
+            linkKind: callSite.linkKind || "call",
+            viaLine: callSite.line,
+            viaCalleeText: callSite.calleeText,
+            highlightLine: hlLine,
+            dispatchKind: callSite.dispatchKind || "direct",
+            declaredSymbol: callSite.declaredSymbol || null,
+            implementationIndex: i + 1,
+            implementationCount: totalImpls,
+            depth: (parentNode.depth || 0) + 1,
+            isDuplicate: Boolean(primaryId),
+            isCycle: false,
+            primaryNodeId: primaryId,
+            initiallyCollapsed: true,
+            edgeNote: callSite.edgeNote || "",
+            childNodeIds: []
+          };
+
+          GRAPH.nodes.push(newNode);
+          state.nodesById.set(newId, newNode);
+          parentNode.childNodeIds.push(newId);
+          state.nodeStates.set(newId, {
+            visible: false,
+            x: 0,
+            y: 0,
+            width: null,
+            height: null,
+            userMoved: false,
+            userResized: false
+          });
+          created.push(newNode);
+        }
+
+        return created;
+      }
+
+      function getCallSiteChildren(node, callSiteId) {
+        return node.childNodeIds
+          .map(cid => state.nodesById.get(cid))
+          .filter(Boolean)
+          .filter(c => c.viaCallSiteId === callSiteId);
+      }
+
+      function isCallSiteExpanded(node, callSite) {
+        const children = getCallSiteChildren(node, callSite.callSiteId);
+        return children.some(c => state.nodeStates.get(c.nodeId)?.visible);
+      }
+
+      function setSubtreeHidden(nodeId) {
+        const node = state.nodesById.get(nodeId);
+        if (!node) return;
+        const ns = state.nodeStates.get(nodeId);
+        if (ns) ns.visible = false;
+        for (const cid of node.childNodeIds) {
+          setSubtreeHidden(cid);
+        }
+      }
+
+      function toggleCallSite(nodeId, callSiteId, shiftJump = false) {
+        const node = state.nodesById.get(nodeId);
+        if (!node) return;
+        const def = GRAPH.definitions[node.symbolId];
+        if (!def) return;
+        const cs = (def.callSites || []).find(item => item.callSiteId === callSiteId);
+        if (!cs) return;
+
+        const children = ensureChildrenMaterializedForCallSite(node, cs);
+        if (children.length === 0) return;
+
+        const currentlyExpanded = children.some(c => state.nodeStates.get(c.nodeId)?.visible);
+
+        if (shiftJump && currentlyExpanded) {
+          focusNode(children[0].nodeId, true);
+          return;
+        }
+
+        if (currentlyExpanded) {
+          for (const child of children) {
+            setSubtreeHidden(child.nodeId);
+          }
+          refreshSceneAfterToggle(null);
+        } else {
+          for (const child of children) {
+            const cState = state.nodeStates.get(child.nodeId);
+            if (cState) cState.visible = true;
+            // Also restore non-duplicate descendants if child had pre-built children
+            expandDefaultDescendants(child);
+          }
+          refreshSceneAfterToggle(children[0].nodeId);
+        }
+      }
+
+      function expandDefaultDescendants(node) {
+        for (const cid of node.childNodeIds) {
+          const child = state.nodesById.get(cid);
+          if (!child || child.initiallyCollapsed) continue;
+          const cs = state.nodeStates.get(cid);
+          if (cs) cs.visible = true;
+          expandDefaultDescendants(child);
+        }
+      }
+
+      function toggleAllChildrenOfCard(nodeId) {
+        const node = state.nodesById.get(nodeId);
+        if (!node) return;
+        const def = GRAPH.definitions[node.symbolId];
+        if (!def || !def.callSites || def.callSites.length === 0) return;
+
+        const anyVisible = node.childNodeIds.some(cid => state.nodeStates.get(cid)?.visible);
+        if (anyVisible) {
+          for (const cid of node.childNodeIds) {
+            setSubtreeHidden(cid);
+          }
+          refreshSceneAfterToggle(null);
+        } else {
+          // Prefer expanding execution calls first; if none exist (e.g., Config => AppServer.Config), expand member/type links!
+          const callOnlySites = def.callSites.filter(cs => (cs.linkKind || "call") === "call");
+          const sitesToExpand = callOnlySites.length > 0 ? callOnlySites : def.callSites;
+          let firstTarget = null;
+          for (const cs of sitesToExpand) {
+            const children = ensureChildrenMaterializedForCallSite(node, cs);
+            for (const c of children) {
+              const ns = state.nodeStates.get(c.nodeId);
+              if (ns) ns.visible = true;
+              if (!firstTarget) firstTarget = c.nodeId;
+            }
+          }
+          refreshSceneAfterToggle(firstTarget);
+        }
+      }
+
+      function openContainingTypeCard(nodeId) {
+        const node = state.nodesById.get(nodeId);
+        if (!node) return;
+        const def = GRAPH.definitions[node.symbolId];
+        const targetTypeId = def?.containingTypeSymbolId;
+        if (!targetTypeId || !GRAPH.definitions[targetTypeId]) return;
+
+        const syntheticSiteId = "__containing_type__";
+        let existingChild = node.childNodeIds
+          .map(cid => state.nodesById.get(cid))
+          .find(c => c && c.viaCallSiteId === syntheticSiteId);
+
+        if (existingChild) {
+          const cs = state.nodeStates.get(existingChild.nodeId);
+          if (cs?.visible) {
+            focusNode(existingChild.nodeId, true);
+            return;
+          }
+          if (cs) cs.visible = true;
+          refreshSceneAfterToggle(existingChild.nodeId);
+          return;
+        }
+
+        const newId = `node_${state.dynamicNodeCounter++}`;
+        const newNode = {
+          nodeId: newId,
+          symbolId: targetTypeId,
+          parentNodeId: node.nodeId,
+          viaCallSiteId: syntheticSiteId,
+          linkKind: "type",
+          viaLine: def.startLine,
+          viaCalleeText: def.shortType || "class",
+          highlightLine: def.startLine,
+          dispatchKind: "type",
+          declaredSymbol: def.shortType || null,
+          implementationIndex: 1,
+          implementationCount: 1,
+          depth: (node.depth || 0) + 1,
+          isDuplicate: false,
+          isCycle: false,
+          primaryNodeId: null,
+          initiallyCollapsed: true,
+          edgeNote: "소속 클래스 정의",
+          childNodeIds: []
+        };
+
+        GRAPH.nodes.push(newNode);
+        state.nodesById.set(newId, newNode);
+        node.childNodeIds.push(newId);
+        state.nodeStates.set(newId, {
+          visible: true,
+          x: 0,
+          y: 0,
+          width: null,
+          height: null,
+          userMoved: false,
+          userResized: false
+        });
+        refreshSceneAfterToggle(newId);
+      }
+
+      function refreshSceneAfterToggle(revealNodeId) {
+        renderAllVisibleCards();
+        computeTreeLayout(false);
+        if (revealNodeId) {
+          focusNode(revealNodeId, true);
+        }
+      }
+
+      function buildDispatchBadgeHtml(node, def) {
+        const badges = [];
+        if (node.depth === 0) {
+          badges.push(`<span class="badge badge-root">시작점</span>`);
+        }
+
+        const implSuffix = node.implementationCount > 1
+          ? ` (${node.implementationIndex}/${node.implementationCount})`
+          : "";
+
+        if (node.dispatchKind === "interface") {
+          const ifaceLabel = node.declaredSymbol || (def.implementedInterfaces?.[0] ?? "Interface");
+          badges.push(`<span class="badge badge-impl">구현체: ${escapeHtml(ifaceLabel)} → ${escapeHtml(def.shortType || def.name)}${implSuffix}</span>`);
+        } else if (node.dispatchKind === "type" || node.dispatchKind === "member") {
+          const label = node.linkKind === "type" ? `타입 정의 (${def.kind})` : `멤버/클래스: ${node.declaredSymbol || def.name}`;
+          badges.push(`<span class="badge badge-override">${escapeHtml(label)}${implSuffix}</span>`);
+        } else if (node.dispatchKind === "abstract" || node.dispatchKind === "override") {
+          const baseLabel = node.declaredSymbol || def.overridesSymbol || "base";
+          badges.push(`<span class="badge badge-override">override: ${escapeHtml(baseLabel)} → ${escapeHtml(def.shortType || def.name)}${implSuffix}</span>`);
+        } else if (node.dispatchKind === "virtual" && def.modifiers?.includes("virtual")) {
+          badges.push(`<span class="badge badge-override">virtual 구현체${implSuffix}</span>`);
+        } else if (node.dispatchKind === "delegate" || node.dispatchKind === "indirect") {
+          const src = node.declaredSymbol ? `${node.declaredSymbol} → ` : "";
+          badges.push(`<span class="badge badge-delegate">델리게이트/간접: ${escapeHtml(src)}${escapeHtml(def.shortType ? def.shortType + "." + def.name : def.name)}${implSuffix}</span>`);
+        }
+
+        if (node.isDuplicate && node.primaryNodeId && state.nodeStates.get(node.primaryNodeId)?.visible) {
+          badges.push(`<span class="badge badge-dup" data-jump-node="${escapeHtml(node.primaryNodeId)}" title="처음 등장한 원본 코드 창으로 포커스 이동">↗ 원본 창 이동</span>`);
+        }
+
+        return badges.join("");
+      }
+
+      function buildCodeRowsHtml(node, def) {
+        const lines = (def.code || "").split("\n");
+        const callSitesByRelLine = new Map();
+
+        for (const cs of (def.callSites || [])) {
+          const rLine = cs.relativeLine ?? (cs.line - def.startLine);
+          if (!callSitesByRelLine.has(rLine)) {
+            callSitesByRelLine.set(rLine, []);
+          }
+          callSitesByRelLine.get(rLine).push(cs);
+        }
+
+        const rows = [];
+        for (let idx = 0; idx < lines.length; idx++) {
+          const lineNum = (def.startLine || 1) + idx;
+          const lineStr = lines[idx];
+          const lineSites = (callSitesByRelLine.get(idx) || []).slice().sort((a, b) => a.column - b.column);
+
+          let anyExpandedOnRow = false;
+          let codeHtml = "";
+
+          if (lineSites.length === 0) {
+            codeHtml = highlightSyntaxSegment(lineStr);
+          } else {
+            let cursor = 0; // 0-based index into lineStr
+            for (const cs of lineSites) {
+              let startIdx = Math.max(cursor, (cs.column || 1) - 1);
+              let endIdx = Math.min(lineStr.length, (cs.endColumn || (startIdx + cs.calleeText.length + 1)) - 1);
+
+              // Fallback substring search if columns shifted slightly
+              if (cs.calleeText && lineStr.slice(startIdx, endIdx) !== cs.calleeText) {
+                const foundAt = lineStr.indexOf(cs.calleeText, cursor);
+                if (foundAt >= 0) {
+                  startIdx = foundAt;
+                  endIdx = foundAt + cs.calleeText.length;
+                }
+              }
+
+              if (startIdx > cursor) {
+                codeHtml += highlightSyntaxSegment(lineStr.slice(cursor, startIdx));
+              }
+
+              const tokenText = lineStr.slice(startIdx, Math.max(startIdx + 1, endIdx));
+              const expanded = isCallSiteExpanded(node, cs);
+              if (expanded) anyExpandedOnRow = true;
+
+              const targetDefs = (cs.targetSymbolIds || []).map(tid => GRAPH.definitions[tid]).filter(Boolean);
+              const targetNames = targetDefs.map(td => td.shortType ? `${td.shortType}.${td.name}` : td.name).join(", ");
+              const children = getCallSiteChildren(node, cs.callSiteId);
+              const isDupCall = children.length > 0 && children.every(c => c.isDuplicate);
+              const isRefSym = cs.linkKind === "type" || cs.linkKind === "member";
+
+              let kindCls = "";
+              if (isRefSym) {
+                kindCls = "ref-sym";
+              } else if (cs.dispatchKind === "interface" || cs.dispatchKind === "abstract") {
+                kindCls = "poly";
+              } else if (cs.dispatchKind === "delegate" || cs.dispatchKind === "indirect") {
+                kindCls = "delegate";
+              }
+
+              let indicator = expanded ? "▾" : (isRefSym ? "" : "▸");
+              if (targetDefs.length > 1) {
+                indicator = `×${targetDefs.length}${expanded ? "▾" : (isRefSym ? "" : "▸")}`;
+              } else if (isDupCall && !expanded && !isRefSym) {
+                indicator = "↻";
+              }
+
+              const prefixLabel = cs.linkKind === "type"
+                ? "[클래스/타입 구현체 보기]"
+                : cs.linkKind === "member"
+                  ? "[멤버·클래스 정의 보기]"
+                  : cs.dispatchKind === "interface"
+                    ? "[인터페이스 구현체 연결]"
+                    : cs.dispatchKind === "delegate"
+                      ? "[델리게이트 연결]"
+                      : "[호출 연결]";
+
+              const tip = `${prefixLabel} ${targetNames}${isDupCall && !isRefSym ? " (이미 등장한 동일 함수 - 클릭 시 펼치기)" : " (클릭: 열기/접기, Shift+클릭: 이동)"}`;
+
+              codeHtml += `<span class="call-token ${kindCls} ${expanded ? "expanded" : ""}" data-callsite-id="${escapeHtml(cs.callSiteId)}" data-tip="${escapeHtml(tip)}">${escapeHtml(tokenText)}${indicator ? `<span class="call-mini-indicator">${indicator}</span>` : ""}</span>`;
+              cursor = Math.max(cursor, endIdx);
+            }
+
+            if (cursor < lineStr.length) {
+              codeHtml += highlightSyntaxSegment(lineStr.slice(cursor));
+            }
+          }
+
+          const isHighlightedMember = node.highlightLine != null && lineNum === node.highlightLine;
+          rows.push(
+            `<tr class="code-row ${anyExpandedOnRow ? "has-expanded-call" : ""} ${isHighlightedMember ? "highlighted-member-row" : ""}" data-rel-line="${idx}" data-abs-line="${lineNum}">` +
+            `<td class="line-num">${lineNum}</td>` +
+            `<td class="line-code">${codeHtml || " "}</td>` +
+            `</tr>`
+          );
+        }
+
+        return rows.join("");
+      }
+
+      function createOrUpdateCard(node) {
+        const def = GRAPH.definitions[node.symbolId];
+        if (!def) return null;
+
+        let card = state.cardElements.get(node.nodeId);
+        if (!card) {
+          card = document.createElement("section");
+          card.className = "code-card";
+          card.dataset.nodeId = node.nodeId;
+          nodesContainer.appendChild(card);
+          state.cardElements.set(node.nodeId, card);
+          bindCardInteractions(card, node.nodeId);
+        }
+
+        const isTypeDefinitionCard = ["Class", "Struct", "Enum", "Interface", "Record", "TypeAlias", "Namespace"].includes(def.kind);
+        card.classList.toggle("is-type-card", isTypeDefinitionCard);
+
+        const execSitesCount = (def.callSites || []).filter(cs => (cs.linkKind || "call") === "call").length;
+        const totalCallSites = (def.callSites || []).length;
+        const badgeCount = execSitesCount > 0 ? execSitesCount : totalCallSites;
+        const anyChildVisible = node.childNodeIds.some(cid => state.nodeStates.get(cid)?.visible);
+        const displaySymbol = def.shortType ? `${def.shortType}.${def.name}` : def.name;
+        const fileNameOnly = (def.filePath || "").split("/").pop() || def.filePath;
+        const containingTypeDef = def.containingTypeSymbolId ? GRAPH.definitions[def.containingTypeSymbolId] : null;
+        const hasContainingTypeBtn = !isTypeDefinitionCard && Boolean(containingTypeDef);
+        const containingBtnLabel = containingTypeDef?.kind === "Struct" ? "구조체 보기 ▸" : "클래스 보기 ▸";
+
+        card.innerHTML = `
+          <div class="card-header" data-drag-handle="1">
+            <div class="card-header-top">
+              <div class="card-file-meta" title="${escapeHtml(def.filePath || "")}">
+                <span class="file-tab">${escapeHtml(fileNameOnly)}</span>
+                <span class="line-range">L${def.startLine}–L${def.endLine}</span>
+              </div>
+              <div class="card-actions">
+                ${hasContainingTypeBtn ? `<button class="icon-btn" data-action="open-containing-type" title="소속 타입(${escapeHtml(def.shortType || "")}) 전체 코드 창 열기">${containingBtnLabel}</button>` : ""}
+                ${totalCallSites > 0 ? `<button class="icon-btn" data-action="toggle-children" title="하위 연결 코드 전체 펼치기/접기">${anyChildVisible ? "하위 접기 ▾" : `하위 펼치기 (${badgeCount}) ▸`}</button>` : ""}
+                <button class="icon-btn" data-action="copy-code" title="코드 스니펫 복사">복사</button>
+                ${node.depth > 0 ? `<button class="icon-btn" data-action="collapse-self" title="이 코드 창 접기">✕</button>` : ""}
+              </div>
+            </div>
+            <div class="card-header-main">
+              <span class="symbol-title">${escapeHtml(displaySymbol)}</span>
+              ${buildDispatchBadgeHtml(node, def)}
+            </div>
+          </div>
+          ${def.summary ? `<div class="card-summary">${escapeHtml(def.summary)}</div>` : ""}
+          <div class="card-code-scroll">
+            <table class="code-table">
+              <tbody>${buildCodeRowsHtml(node, def)}</tbody>
+            </table>
+          </div>
+          <div class="resize-r" data-resize="r"></div>
+          <div class="resize-b" data-resize="b"></div>
+          <div class="resize-se" data-resize="se" title="드래그: 창 크기 조절 / 더블클릭: 자동 크기 복원"></div>
+        `;
+
+        const ns = state.nodeStates.get(node.nodeId);
+        card.classList.toggle("custom-sized", Boolean(ns?.userResized));
+        if (ns?.width) card.style.width = `${ns.width}px`;
+        else card.style.width = "";
+        if (ns?.height) card.style.height = `${ns.height}px`;
+        else card.style.height = "";
+
+        const codeScroller = card.querySelector(".card-code-scroll");
+        if (codeScroller) {
+          codeScroller.addEventListener("scroll", () => requestAnimationFrame(renderEdges), { passive: true });
+          if (node.highlightLine != null && !card.dataset.scrolledToHighlight) {
+            card.dataset.scrolledToHighlight = "1";
+            requestAnimationFrame(() => {
+              const hlRow = card.querySelector(`.code-row[data-abs-line="${node.highlightLine}"]`);
+              if (hlRow) {
+                codeScroller.scrollTop = Math.max(0, hlRow.offsetTop - codeScroller.clientHeight / 2 + 12);
+                renderEdges();
+              }
+            });
+          }
+        }
+
+        return card;
+      }
+
+      function renderAllVisibleCards() {
+        for (const [nodeId, node] of state.nodesById.entries()) {
+          const ns = state.nodeStates.get(nodeId);
+          if (ns?.visible) {
+            createOrUpdateCard(node);
+          } else {
+            const existing = state.cardElements.get(nodeId);
+            if (existing) {
+              existing.remove();
+              state.cardElements.delete(nodeId);
+            }
+          }
+        }
+      }
+
+      function bindCardInteractions(card, nodeId) {
+        card.addEventListener("mousedown", () => {
+          setFocusedCard(nodeId);
+        });
+
+        card.addEventListener("click", (e) => {
+          const callTok = e.target.closest(".call-token");
+          if (callTok) {
+            e.stopPropagation();
+            hideTooltip();
+            toggleCallSite(nodeId, callTok.dataset.callsiteId, e.shiftKey);
+            return;
+          }
+
+          const jumpBadge = e.target.closest("[data-jump-node]");
+          if (jumpBadge) {
+            e.stopPropagation();
+            focusNode(jumpBadge.dataset.jumpNode, true);
+            return;
+          }
+
+          const actionBtn = e.target.closest("[data-action]");
+          if (actionBtn) {
+            e.stopPropagation();
+            const action = actionBtn.dataset.action;
+            if (action === "toggle-children") {
+              toggleAllChildrenOfCard(nodeId);
+            } else if (action === "open-containing-type") {
+              openContainingTypeCard(nodeId);
+            } else if (action === "collapse-self") {
+              setSubtreeHidden(nodeId);
+              refreshSceneAfterToggle(null);
+            } else if (action === "copy-code") {
+              const node = state.nodesById.get(nodeId);
+              const def = node ? GRAPH.definitions[node.symbolId] : null;
+              if (def?.code && navigator.clipboard) {
+                navigator.clipboard.writeText(def.code);
+                actionBtn.textContent = "복사됨!";
+                setTimeout(() => { actionBtn.textContent = "복사"; }, 1000);
+              }
+            }
+          }
+        });
+
+        // Hover tooltips + edge highlight on call tokens
+        card.addEventListener("mouseover", (e) => {
+          const callTok = e.target.closest(".call-token");
+          if (callTok) {
+            showTooltip(callTok.dataset.tip, e.clientX, e.clientY);
+            highlightEdgesFromCallSite(nodeId, callTok.dataset.callsiteId, true);
+          }
+        });
+
+        card.addEventListener("mousemove", (e) => {
+          const callTok = e.target.closest(".call-token");
+          if (callTok) {
+            moveTooltip(e.clientX, e.clientY);
+          }
+        });
+
+        card.addEventListener("mouseout", (e) => {
+          const callTok = e.target.closest(".call-token");
+          if (callTok) {
+            hideTooltip();
+            highlightEdgesFromCallSite(nodeId, callTok.dataset.callsiteId, false);
+          }
+        });
+
+        // Dragging card header
+        card.addEventListener("mousedown", (e) => {
+          const resizeDir = e.target.dataset?.resize;
+          if (resizeDir) {
+            e.preventDefault();
+            e.stopPropagation();
+            startCardResize(e, nodeId, card, resizeDir);
+            return;
+          }
+
+          const handle = e.target.closest("[data-drag-handle]");
+          if (!handle || e.target.closest("button") || e.target.closest("[data-jump-node]")) {
+            return;
+          }
+
+          e.preventDefault();
+          e.stopPropagation();
+          startCardDrag(e, nodeId, card);
+        });
+
+        card.addEventListener("dblclick", (e) => {
+          if (e.target.dataset?.resize === "se") {
+            e.stopPropagation();
+            const ns = state.nodeStates.get(nodeId);
+            if (ns) {
+              ns.width = null;
+              ns.height = null;
+              ns.userResized = false;
+              card.style.width = "";
+              card.style.height = "";
+              updateCanvasBounds();
+              renderEdges();
+            }
+          }
+        });
+      }
+
+      function startCardDrag(startEvent, nodeId, card) {
+        const ns = state.nodeStates.get(nodeId);
+        if (!ns) return;
+        const origX = ns.x;
+        const origY = ns.y;
+        const startClientX = startEvent.clientX;
+        const startClientY = startEvent.clientY;
+
+        function onMove(ev) {
+          const dx = (ev.clientX - startClientX) / state.zoom;
+          const dy = (ev.clientY - startClientY) / state.zoom;
+          ns.x = Math.max(20, Math.round(origX + dx));
+          ns.y = Math.max(20, Math.round(origY + dy));
+          ns.userMoved = true;
+          card.style.left = `${ns.x}px`;
+          card.style.top = `${ns.y}px`;
+          updateCanvasBounds();
+          renderEdges();
+        }
+
+        function onUp() {
+          window.removeEventListener("mousemove", onMove);
+          window.removeEventListener("mouseup", onUp);
+        }
+
+        window.addEventListener("mousemove", onMove);
+        window.addEventListener("mouseup", onUp);
+      }
+
+      function startCardResize(startEvent, nodeId, card, dir) {
+        const ns = state.nodeStates.get(nodeId);
+        if (!ns) return;
+        const startW = card.offsetWidth;
+        const startH = card.offsetHeight;
+        const startClientX = startEvent.clientX;
+        const startClientY = startEvent.clientY;
+
+        function onMove(ev) {
+          const dx = (ev.clientX - startClientX) / state.zoom;
+          const dy = (ev.clientY - startClientY) / state.zoom;
+
+          if (dir === "r" || dir === "se") {
+            ns.width = Math.max(340, Math.round(startW + dx));
+            card.style.width = `${ns.width}px`;
+          }
+          if (dir === "b" || dir === "se") {
+            ns.height = Math.max(120, Math.round(startH + dy));
+            card.style.height = `${ns.height}px`;
+          }
+          ns.userResized = true;
+          card.classList.add("custom-sized");
+          updateCanvasBounds();
+          renderEdges();
+        }
+
+        function onUp() {
+          window.removeEventListener("mousemove", onMove);
+          window.removeEventListener("mouseup", onUp);
+        }
+
+        window.addEventListener("mousemove", onMove);
+        window.addEventListener("mouseup", onUp);
+      }
+
+      // Adaptive 2D Layout Engine:
+      // - "hybrid" (default): Deep drill-down chains go DOWN (↓), leaf helpers/loggers go RIGHT (→), multi-implementations fan out below and drill down!
+      // - "vertical": Top-to-bottom tree (↓)
+      // - "horizontal": Left-to-right tree (→)
+      function computeTreeLayout(resetManualPositions = false) {
+        const SIDE_GAP_X = 112; // Leaves clean corridor for drop-lanes (+18..36) & side channels (+58..88)
+        const SIDE_GAP_Y = 28;
+        const DOWN_GAP_Y = 82;
+        const DOWN_GAP_X = 48;
+        const START_X = 48;
+        const START_Y = 48;
+
+        if (resetManualPositions) {
+          for (const ns of state.nodeStates.values()) {
+            ns.userMoved = false;
+          }
+        }
+
+        const cardSizes = new Map();
+        for (const [nodeId, card] of state.cardElements.entries()) {
+          const w = Math.min(Math.max(card.offsetWidth || 480, 350), 920);
+          const h = card.offsetHeight || 220;
+          cardSizes.set(nodeId, { w, h });
+        }
+
+        const visibleDepthMemo = new Map();
+        function getVisibleDepth(nodeId) {
+          if (visibleDepthMemo.has(nodeId)) return visibleDepthMemo.get(nodeId);
+          const node = state.nodesById.get(nodeId);
+          const ns = state.nodeStates.get(nodeId);
+          if (!node || !ns?.visible) return 0;
+          const visChildren = node.childNodeIds.filter(cid => state.nodeStates.get(cid)?.visible);
+          if (visChildren.length === 0) {
+            visibleDepthMemo.set(nodeId, 0);
+            return 0;
+          }
+          let maxChild = 0;
+          for (const cid of visChildren) {
+            maxChild = Math.max(maxChild, 1 + getVisibleDepth(cid));
+          }
+          visibleDepthMemo.set(nodeId, maxChild);
+          return maxChild;
+        }
+
+        function splitChildrenByDirection(nodeId, visChildren) {
+          if (visChildren.length === 0) {
+            return { downChildren: [], rightChildren: [] };
+          }
+          if (state.layoutMode === "vertical") {
+            return { downChildren: visChildren, rightChildren: [] };
+          }
+          if (state.layoutMode === "horizontal") {
+            return { downChildren: [], rightChildren: visChildren };
+          }
+
+          // Hybrid mode: classify into deep drill-down spine(s) vs side helper/logger branches
+          const parentNode = state.nodesById.get(nodeId);
+          const parentDef = parentNode ? GRAPH.definitions[parentNode.symbolId] : null;
+          const totalParentCallSites = parentDef?.callSites?.length || 0;
+
+          if (visChildren.length === 1) {
+            const onlyId = visChildren[0];
+            const onlyNode = state.nodesById.get(onlyId);
+            const onlyDef = onlyNode ? GRAPH.definitions[onlyNode.symbolId] : null;
+            const onlyDepth = getVisibleDepth(onlyId);
+            const isRefLink = onlyNode?.linkKind === "type" || onlyNode?.linkKind === "member";
+            if (isRefLink) {
+              return { downChildren: [], rightChildren: [onlyId] };
+            }
+            const onlyHasInnerCalls = (onlyDef?.callSites || []).some(cs => (cs.linkKind || "call") === "call");
+
+            // If user opened a single leaf helper while deeper callSites remain collapsed on parent, place helper on right
+            const parentHasDeeperCallSite = (parentDef?.callSites || []).some(cs =>
+              (cs.linkKind || "call") === "call" &&
+              cs.callSiteId !== onlyNode?.viaCallSiteId &&
+              (cs.targetSymbolIds || []).some(tid => (GRAPH.definitions[tid]?.callSites || []).some(ics => (ics.linkKind || "call") === "call"))
+            );
+            if (totalParentCallSites > 1 && onlyDepth === 0 && !onlyHasInnerCalls && parentHasDeeperCallSite) {
+              return { downChildren: [], rightChildren: [onlyId] };
+            }
+            return { downChildren: [onlyId], rightChildren: [] };
+          }
+
+          // Multiple visible children: check if all belong to the same callSite (multi-implementation dispatch)
+          const firstVia = state.nodesById.get(visChildren[0])?.viaCallSiteId;
+          const firstLinkKind = state.nodesById.get(visChildren[0])?.linkKind;
+          const allSameCallSite = firstVia && visChildren.every(cid => state.nodesById.get(cid)?.viaCallSiteId === firstVia);
+          if (allSameCallSite) {
+            if (firstLinkKind === "type" || firstLinkKind === "member") {
+              return { downChildren: [], rightChildren: visChildren };
+            }
+            return { downChildren: visChildren, rightChildren: [] };
+          }
+
+          const infos = visChildren.map(cid => {
+            const cNode = state.nodesById.get(cid);
+            const cDef = cNode ? GRAPH.definitions[cNode.symbolId] : null;
+            const isRef = cNode?.linkKind === "type" || cNode?.linkKind === "member";
+            return {
+              cid,
+              visDepth: getVisibleDepth(cid),
+              isLogger: cDef?.category === "logger" || isRef
+            };
+          });
+
+          const coreInfos = infos.filter(x => !x.isLogger);
+          const maxCoreDepth = coreInfos.reduce((m, x) => Math.max(m, x.visDepth), 0);
+
+          const downChildren = [];
+          const rightChildren = [];
+
+          if (maxCoreDepth >= 3) {
+            for (const info of infos) {
+              if (!info.isLogger && info.visDepth >= 2) downChildren.push(info.cid);
+              else rightChildren.push(info.cid);
+            }
+          } else if (maxCoreDepth >= 1) {
+            const depthThreshold = maxCoreDepth >= 2 ? 2 : 1;
+            for (const info of infos) {
+              if (!info.isLogger && info.visDepth >= depthThreshold) downChildren.push(info.cid);
+              else rightChildren.push(info.cid);
+            }
+          } else {
+            // All non-logger children are leaves (visDepth === 0)
+            const nonLoggers = infos.filter(x => !x.isLogger);
+            if (nonLoggers.length <= 2) {
+              for (const info of infos) {
+                if (!info.isLogger) downChildren.push(info.cid);
+                else rightChildren.push(info.cid);
+              }
+            } else {
+              // Keep the primary/last action leaf below and place auxiliary setup leaves on the right
+              const downPick = nonLoggers[nonLoggers.length - 1].cid;
+              for (const info of infos) {
+                if (info.cid === downPick) downChildren.push(info.cid);
+                else rightChildren.push(info.cid);
+              }
+            }
+          }
+
+          return { downChildren, rightChildren };
+        }
+
+        // Bottom-up bounding box measurement: guarantees zero card overlap in 2D
+        const layoutBoxes = new Map();
+        function measureBox(nodeId) {
+          const node = state.nodesById.get(nodeId);
+          const ns = state.nodeStates.get(nodeId);
+          if (!node || !ns?.visible) {
+            return { w: 0, h: 0, ownW: 0, ownH: 0, upperW: 0, upperH: 0, downChildren: [], rightChildren: [] };
+          }
+
+          const ownW = cardSizes.get(nodeId)?.w || 480;
+          const ownH = cardSizes.get(nodeId)?.h || 220;
+          const visChildren = node.childNodeIds.filter(cid => state.nodeStates.get(cid)?.visible);
+          const { downChildren, rightChildren } = splitChildrenByDirection(nodeId, visChildren);
+
+          let rightStackW = 0;
+          let rightStackH = 0;
+          rightChildren.forEach((rcId, idx) => {
+            const rb = measureBox(rcId);
+            rightStackW = Math.max(rightStackW, rb.w);
+            rightStackH += rb.h + (idx > 0 ? SIDE_GAP_Y : 0);
+          });
+
+          const upperW = rightChildren.length > 0 ? ownW + SIDE_GAP_X + rightStackW : ownW;
+          const upperH = Math.max(ownH, rightStackH);
+
+          let downRowW = 0;
+          let downRowH = 0;
+          downChildren.forEach((dcId, idx) => {
+            const db = measureBox(dcId);
+            downRowW += db.w + (idx > 0 ? DOWN_GAP_X : 0);
+            downRowH = Math.max(downRowH, db.h);
+          });
+
+          const totalW = Math.max(upperW, downRowW);
+          const totalH = downChildren.length > 0 ? upperH + DOWN_GAP_Y + downRowH : upperH;
+
+          const box = { w: totalW, h: totalH, ownW, ownH, upperW, upperH, downChildren, rightChildren };
+          layoutBoxes.set(nodeId, box);
+          return box;
+        }
+
+        function placeBox(nodeId, originX, originY, incomingDir) {
+          const ns = state.nodeStates.get(nodeId);
+          const box = layoutBoxes.get(nodeId);
+          if (!ns?.visible || !box) return;
+
+          ns.layoutDir = incomingDir;
+          if (!ns.userMoved) {
+            ns.x = Math.round(originX);
+            ns.y = Math.round(originY);
+          }
+
+          const baseX = ns.x;
+          const baseY = ns.y;
+
+          // 1. Place side (right) children stacked vertically to the right of this card
+          let rightCursorY = baseY;
+          const rightStartX = baseX + box.ownW + SIDE_GAP_X;
+          for (const rcId of box.rightChildren) {
+            const rb = layoutBoxes.get(rcId);
+            placeBox(rcId, rightStartX, rightCursorY, "right");
+            rightCursorY += (rb?.h || 220) + SIDE_GAP_Y;
+          }
+
+          // 2. Place deep (down) children below upper block (parent + its right helpers)
+          let downCursorX = baseX;
+          const downStartY = baseY + box.upperH + DOWN_GAP_Y;
+          for (const dcId of box.downChildren) {
+            const db = layoutBoxes.get(dcId);
+            placeBox(dcId, downCursorX, downStartY, "down");
+            downCursorX += (db?.w || 480) + DOWN_GAP_X;
+          }
+        }
+
+        let rootCursorY = START_Y;
+        for (const rootId of (GRAPH.metadata?.rootNodeIds || [])) {
+          if (!state.nodeStates.get(rootId)?.visible) continue;
+          const rootBox = measureBox(rootId);
+          placeBox(rootId, START_X, rootCursorY, "root");
+          rootCursorY += rootBox.h + DOWN_GAP_Y * 1.2;
+        }
+
+        applyPositionsToDom();
+        updateCanvasBounds();
+        renderEdges();
+      }
+
+      function applyPositionsToDom() {
+        for (const [nodeId, card] of state.cardElements.entries()) {
+          const ns = state.nodeStates.get(nodeId);
+          if (!ns) continue;
+          card.style.left = `${ns.x}px`;
+          card.style.top = `${ns.y}px`;
+        }
+      }
+
+      function updateCanvasBounds() {
+        let maxRight = 1400;
+        let maxBottom = 900;
+
+        for (const [nodeId, card] of state.cardElements.entries()) {
+          const ns = state.nodeStates.get(nodeId);
+          if (!ns?.visible) continue;
+          maxRight = Math.max(maxRight, ns.x + (card.offsetWidth || 480) + 260);
+          maxBottom = Math.max(maxBottom, ns.y + (card.offsetHeight || 240) + 220);
+        }
+
+        canvasStage.style.width = `${maxRight}px`;
+        canvasStage.style.height = `${maxBottom}px`;
+        edgesSvg.setAttribute("width", String(maxRight));
+        edgesSvg.setAttribute("height", String(maxBottom));
+        canvasSizer.style.width = `${Math.round(maxRight * state.zoom)}px`;
+        canvasSizer.style.height = `${Math.round(maxBottom * state.zoom)}px`;
+      }
+
+      // Compute exact Y coordinate of a call line inside parent card
+      function getCallLineWorldY(parentCard, parentState, viaLine) {
+        const h = parentCard.offsetHeight;
+        let anchorY = parentState.y + 42;
+
+        if (viaLine != null) {
+          const row = parentCard.querySelector(`.code-row[data-abs-line="${viaLine}"]`);
+          const scroller = parentCard.querySelector(".card-code-scroll");
+          if (row && scroller) {
+            const scrollerTopInCard = scroller.offsetTop;
+            const scrollerHeight = scroller.clientHeight;
+            const rawRowCenterInScroller = row.offsetTop - scroller.scrollTop + (row.offsetHeight / 2);
+            const clampedInScroller = Math.max(8, Math.min(scrollerHeight - 8, rawRowCenterInScroller));
+            anchorY = parentState.y + scrollerTopInCard + clampedInScroller;
+          }
+        }
+
+        return Math.max(parentState.y + 24, Math.min(parentState.y + h - 14, anchorY));
+      }
+
+      // Build rounded-corner orthogonal SVG path from polyline points
+      function buildRoundedPolylinePath(points, radius = 7) {
+        if (points.length < 2) return "";
+        // Deduplicate consecutive identical points so arrowhead orientation is never degenerate
+        const clean = [points[0]];
+        for (let i = 1; i < points.length; i++) {
+          const prev = clean[clean.length - 1];
+          if (Math.hypot(points[i].x - prev.x, points[i].y - prev.y) >= 1) {
+            clean.push(points[i]);
+          }
+        }
+        if (clean.length < 2) return "";
+        if (clean.length === 2) {
+          return `M ${clean[0].x} ${clean[0].y} L ${clean[1].x} ${clean[1].y}`;
+        }
+
+        let d = `M ${clean[0].x} ${clean[0].y}`;
+        for (let i = 1; i < clean.length - 1; i++) {
+          const prev = clean[i - 1];
+          const curr = clean[i];
+          const next = clean[i + 1];
+
+          const dx1 = curr.x - prev.x;
+          const dy1 = curr.y - prev.y;
+          const len1 = Math.hypot(dx1, dy1);
+
+          const dx2 = next.x - curr.x;
+          const dy2 = next.y - curr.y;
+          const len2 = Math.hypot(dx2, dy2);
+
+          if (len1 < 2 || len2 < 2) {
+            d += ` L ${curr.x} ${curr.y}`;
+            continue;
+          }
+
+          const r = Math.min(radius, len1 / 2, len2 / 2);
+          const pA = {
+            x: curr.x - (dx1 / len1) * r,
+            y: curr.y - (dy1 / len1) * r
+          };
+          const pB = {
+            x: curr.x + (dx2 / len2) * r,
+            y: curr.y + (dy2 / len2) * r
+          };
+
+          d += ` L ${pA.x.toFixed(1)} ${pA.y.toFixed(1)} Q ${curr.x.toFixed(1)} ${curr.y.toFixed(1)} ${pB.x.toFixed(1)} ${pB.y.toFixed(1)}`;
+        }
+
+        const last = clean[clean.length - 1];
+        d += ` L ${last.x} ${last.y}`;
+        return d;
+      }
+
+      function resolveEffectiveEdgeDirection(childState, parentRect, childRect) {
+        if (!childState.userMoved && childState.layoutDir === "down" && childRect.top >= parentRect.bottom + 16) {
+          return "down";
+        }
+        if (!childState.userMoved && childState.layoutDir === "right" && childRect.left >= parentRect.right + 16) {
+          return "right";
+        }
+        // Geometric detection (also handles user-dragged cards naturally!)
+        if (childRect.top >= parentRect.bottom + 24 && childRect.left < parentRect.right + 50) {
+          return "down";
+        }
+        return "right";
+      }
+
+      // Compute anchor points & obstacle-free orthogonal route for both DOWN (↓) and RIGHT (→) flows
+      function computeDirectionalRoute(
+        parentNode,
+        parentCard,
+        parentState,
+        parentRect,
+        childNode,
+        childState,
+        childRect,
+        laneIndex,
+        totalLanes,
+        allCardRects
+      ) {
+        const flowDir = resolveEffectiveEdgeDirection(childState, parentRect, childRect);
+        const lineY = getCallLineWorldY(parentCard, parentState, childNode.viaLine);
+        const parentDef = GRAPH.definitions[parentNode.symbolId];
+
+        // --- CASE 1: DOWNWARD DRILL-DOWN FLOW (Arrow enters TOP of child pointing ↓) ---
+        if (flowDir === "down") {
+          const dstX = Math.min(
+            childRect.right - 36,
+            Math.max(childRect.left + 44, childRect.left + Math.min(120, Math.round((childRect.right - childRect.left) * 0.26)))
+          );
+          const dst = { x: dstX, y: childRect.top };
+
+          const remainingLinesInParent = (parentDef && childNode.viaLine != null)
+            ? (parentDef.endLine - childNode.viaLine)
+            : 0;
+
+          // Near bottom of parent method (<= 3 lines left, e.g. closing braces): exit cleanly from BOTTOM border!
+          if (remainingLinesInParent <= 3) {
+            let srcX = dstX;
+            if (totalLanes > 1 || srcX < parentRect.left + 36 || srcX > parentRect.right - 36) {
+              const baseCenter = Math.min(parentRect.right - 44, Math.max(parentRect.left + 44, parentRect.left + 120));
+              const spread = Math.min(140, (totalLanes - 1) * 20);
+              const shift = totalLanes > 1 ? ((laneIndex / (totalLanes - 1)) - 0.5) * spread : 0;
+              srcX = Math.round(baseCenter + shift);
+            }
+
+            const src = { x: srcX, y: parentRect.bottom };
+            if (Math.abs(src.x - dst.x) <= 2) {
+              return { dir: "down", src, dst, points: [src, dst] };
+            }
+
+            const midY = Math.round(dst.y - Math.min(36, Math.max(20, (dst.y - src.y) * 0.45)) + (laneIndex * 5));
+            return {
+              dir: "down",
+              src,
+              dst,
+              points: [
+                src,
+                { x: src.x, y: midY },
+                { x: dst.x, y: midY },
+                dst
+              ]
+            };
+          }
+
+          // Mid-method call (e.g. SendData L59 with catch block below):
+          // Step out from call line's right border into dedicated drop-lane (+18px), bypass parent body, then enter child TOP pointing ↓!
+          const src = { x: parentRect.right, y: lineY };
+          const dropX = parentRect.right + 18 + (laneIndex * 10);
+          const approachY = Math.max(parentRect.bottom + 18, dst.y - 28 - (laneIndex * 6));
+
+          return {
+            dir: "down",
+            src,
+            dst,
+            points: [
+              src,
+              { x: dropX, y: src.y },
+              { x: dropX, y: approachY },
+              { x: dst.x, y: approachY },
+              dst
+            ]
+          };
+        }
+
+        // --- CASE 2: SIDE / HORIZONTAL FLOW (Arrow enters LEFT of child pointing →) ---
+        const src = { x: parentRect.right, y: lineY };
+        const dst = { x: childRect.left, y: childRect.top + 28 };
+        const LEAD_OUT = 26;
+        const LEAD_IN = 22;
+
+        if (dst.x >= src.x + LEAD_OUT + LEAD_IN) {
+          const channelStart = src.x + 54;
+          const channelEnd = Math.max(channelStart, dst.x - LEAD_IN);
+          const ratio = totalLanes > 1 ? (laneIndex / (totalLanes - 1)) : 0.4;
+          let midX = Math.round(channelStart + (channelEnd - channelStart) * Math.min(0.85, 0.2 + ratio * 0.55));
+
+          const minY = Math.min(src.y, dst.y);
+          const maxY = Math.max(src.y, dst.y);
+
+          const blockingCard = allCardRects.find(r =>
+            r.nodeId !== parentRect.nodeId &&
+            r.nodeId !== childRect.nodeId &&
+            midX > r.left - 10 &&
+            midX < r.right + 10 &&
+            maxY > r.top - 10 &&
+            minY < r.bottom + 10
+          );
+
+          if (!blockingCard) {
+            return {
+              dir: "right",
+              src,
+              dst,
+              points: [
+                src,
+                { x: midX, y: src.y },
+                { x: midX, y: dst.y },
+                dst
+              ]
+            };
+          }
+
+          const detourTop = blockingCard.top - 18;
+          const detourBottom = blockingCard.bottom + 18;
+          const chooseTop = Math.abs(src.y - detourTop) + Math.abs(dst.y - detourTop) <=
+                            Math.abs(src.y - detourBottom) + Math.abs(dst.y - detourBottom) && detourTop > 16;
+          const safeY = chooseTop ? detourTop : detourBottom;
+          const preX = Math.max(src.x + LEAD_OUT, Math.min(midX, blockingCard.left - 16));
+          const postX = Math.min(dst.x - LEAD_IN, Math.max(midX, blockingCard.right + 16));
+
+          return {
+            dir: "right",
+            src,
+            dst,
+            points: [
+              src,
+              { x: preX, y: src.y },
+              { x: preX, y: safeY },
+              { x: postX, y: safeY },
+              { x: postX, y: dst.y },
+              dst
+            ]
+          };
+        }
+
+        // Fallback when user dragged target to the left of parent
+        const outX = src.x + LEAD_OUT + (laneIndex * 8);
+        const inX = dst.x - LEAD_IN - (laneIndex * 8);
+        const routeY = childRect.top > parentRect.bottom + 24
+          ? Math.round((parentRect.bottom + childRect.top) / 2)
+          : Math.max(16, Math.min(parentRect.top, childRect.top) - 22 - laneIndex * 8);
+
+        return {
+          dir: "right",
+          src,
+          dst,
+          points: [
+            src,
+            { x: outX, y: src.y },
+            { x: outX, y: routeY },
+            { x: inX, y: routeY },
+            { x: inX, y: dst.y },
+            dst
+          ]
+        };
+      }
+
+      function renderEdges() {
+        const allRects = [];
+        for (const [nid, card] of state.cardElements.entries()) {
+          const ns = state.nodeStates.get(nid);
+          if (!ns?.visible) continue;
+          allRects.push({
+            nodeId: nid,
+            left: ns.x,
+            top: ns.y,
+            right: ns.x + card.offsetWidth,
+            bottom: ns.y + card.offsetHeight
+          });
+        }
+        const rectById = new Map(allRects.map(r => [r.nodeId, r]));
+
+        const defsSvg = `
+          <defs>
+            <marker id="arrow-direct" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+              <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--edge-direct)"></path>
+            </marker>
+            <marker id="arrow-poly" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+              <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--edge-poly)"></path>
+            </marker>
+            <marker id="arrow-delegate" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+              <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--edge-delegate)"></path>
+            </marker>
+            <marker id="arrow-type" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+              <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--edge-type)"></path>
+            </marker>
+            <marker id="arrow-highlight" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--edge-highlight)"></path>
+            </marker>
+          </defs>
+        `;
+
+        const svgParts = [defsSvg];
+
+        for (const [parentId, parentCard] of state.cardElements.entries()) {
+          const parentNode = state.nodesById.get(parentId);
+          const parentState = state.nodeStates.get(parentId);
+          const pRect = rectById.get(parentId);
+          if (!parentNode || !parentState?.visible || !pRect) continue;
+
+          const visChildren = parentNode.childNodeIds
+            .map(cid => state.nodesById.get(cid))
+            .filter(c => c && state.nodeStates.get(c.nodeId)?.visible && state.cardElements.has(c.nodeId));
+
+          // Separate lane indices per direction so down-lanes and right-lanes stay tight and neat
+          const downGroup = visChildren.filter(c => resolveEffectiveEdgeDirection(state.nodeStates.get(c.nodeId), pRect, rectById.get(c.nodeId)) === "down");
+          const rightGroup = visChildren.filter(c => !downGroup.includes(c));
+
+          visChildren.forEach((childNode) => {
+            const childState = state.nodeStates.get(childNode.nodeId);
+            const cRect = rectById.get(childNode.nodeId);
+            if (!cRect) return;
+
+            const isDown = downGroup.includes(childNode);
+            const laneIdx = isDown ? downGroup.indexOf(childNode) : rightGroup.indexOf(childNode);
+            const laneTotal = isDown ? downGroup.length : rightGroup.length;
+
+            const route = computeDirectionalRoute(
+              parentNode,
+              parentCard,
+              parentState,
+              pRect,
+              childNode,
+              childState,
+              cRect,
+              laneIdx,
+              laneTotal,
+              allRects
+            );
+
+            const { src, dst, points: pts, dir } = route;
+            const kind = childNode.dispatchKind || "direct";
+            const isRefEdge = childNode.linkKind === "type" || childNode.linkKind === "member" || kind === "type" || kind === "member";
+            const markerKey = isRefEdge
+              ? "type"
+              : (kind === "interface" || kind === "abstract")
+                ? "poly"
+                : (kind === "delegate" || kind === "indirect")
+                  ? "delegate"
+                  : "direct";
+
+            let pathD = "";
+            let labelPos = { x: (src.x + dst.x) / 2, y: (src.y + dst.y) / 2 };
+
+            if (state.edgeMode === "straight") {
+              pathD = `M ${src.x} ${src.y} L ${dst.x} ${dst.y}`;
+            } else if (state.edgeMode === "curved") {
+              if (dir === "down") {
+                const vOffset = Math.max(40, Math.abs(dst.y - src.y) * 0.45);
+                pathD = `M ${src.x} ${src.y} C ${src.x} ${src.y + vOffset}, ${dst.x} ${dst.y - vOffset}, ${dst.x} ${dst.y}`;
+              } else {
+                const hOffset = Math.max(55, Math.abs(dst.x - src.x) * 0.45);
+                pathD = `M ${src.x} ${src.y} C ${src.x + hOffset} ${src.y}, ${dst.x - hOffset} ${dst.y}, ${dst.x} ${dst.y}`;
+              }
+            } else {
+              pathD = buildRoundedPolylinePath(pts, 7);
+              if (pts.length >= 4) {
+                const segIdx = pts.length - 2; // Place label near target entry segment
+                labelPos = {
+                  x: (pts[segIdx - 1].x + pts[segIdx].x) / 2,
+                  y: (pts[segIdx - 1].y + pts[segIdx].y) / 2
+                };
+              }
+            }
+
+            const dotColor = markerKey === "type"
+              ? "var(--edge-type)"
+              : markerKey === "poly"
+                ? "var(--edge-poly)"
+                : markerKey === "delegate"
+                  ? "var(--edge-delegate)"
+                  : "var(--edge-direct)";
+
+            const edgeCssKind = isRefEdge ? "type" : kind;
+            svgParts.push(
+              `<path class="edge-path kind-${escapeHtml(edgeCssKind)}" ` +
+              `data-parent-id="${escapeHtml(parentId)}" ` +
+              `data-child-id="${escapeHtml(childNode.nodeId)}" ` +
+              `data-callsite-id="${escapeHtml(childNode.viaCallSiteId || "")}" ` +
+              `d="${pathD}" marker-end="url(#arrow-${markerKey})"></path>` +
+              `<circle class="edge-port-dot" cx="${src.x}" cy="${src.y}" r="3.8" fill="${dotColor}"></circle>`
+            );
+
+            // Edge Pill Label (for edgeNote or multi-implementation branch)
+            const childDef = GRAPH.definitions[childNode.symbolId];
+            const labelText = childNode.edgeNote ||
+              (childNode.implementationCount > 1 && childDef ? `${childDef.shortType}` : "");
+
+            if (labelText) {
+              const estWidth = Math.max(44, labelText.length * 7.5 + 14);
+              svgParts.push(
+                `<g transform="translate(${(labelPos.x - estWidth / 2).toFixed(1)}, ${(labelPos.y - 10).toFixed(1)})">` +
+                `<rect class="edge-label-box" width="${estWidth}" height="20"></rect>` +
+                `<text class="edge-label-text" x="${(estWidth / 2).toFixed(1)}" y="13.5" text-anchor="middle">${escapeHtml(labelText)}</text>` +
+                `</g>`
+              );
+            }
+          });
+        }
+
+        edgesSvg.innerHTML = svgParts.join("");
+
+        edgesSvg.querySelectorAll(".edge-path").forEach(pathEl => {
+          pathEl.addEventListener("click", () => {
+            const targetId = pathEl.dataset.childId;
+            if (targetId) focusNode(targetId, true);
+          });
+        });
+      }
+
+      function highlightEdgesFromCallSite(parentId, callSiteId, active) {
+        edgesSvg.querySelectorAll(`.edge-path[data-parent-id="${parentId}"][data-callsite-id="${callSiteId}"]`).forEach(el => {
+          el.classList.toggle("highlighted", active);
+          if (active) {
+            el.setAttribute("marker-end", "url(#arrow-highlight)");
+          } else {
+            const kind = Array.from(el.classList).find(c => c.startsWith("kind-"))?.replace("kind-", "") || "direct";
+            const mk = kind === "type" ? "type" : (kind === "interface" || kind === "abstract") ? "poly" : (kind === "delegate" || kind === "indirect") ? "delegate" : "direct";
+            el.setAttribute("marker-end", `url(#arrow-${mk})`);
+          }
+        });
+      }
+
+      function setFocusedCard(nodeId) {
+        if (state.focusedNodeId && state.cardElements.get(state.focusedNodeId)) {
+          state.cardElements.get(state.focusedNodeId).classList.remove("focused");
+        }
+        state.focusedNodeId = nodeId;
+        const card = state.cardElements.get(nodeId);
+        if (card) card.classList.add("focused");
+      }
+
+      function focusNode(nodeId, smoothPan = true) {
+        const ns = state.nodeStates.get(nodeId);
+        const card = state.cardElements.get(nodeId);
+        if (!ns?.visible || !card) return;
+
+        setFocusedCard(nodeId);
+        card.classList.remove("flash-pulse");
+        void card.offsetWidth;
+        card.classList.add("flash-pulse");
+
+        const targetScrollLeft = Math.max(0, (ns.x + card.offsetWidth / 2) * state.zoom - viewport.clientWidth / 2);
+        const targetScrollTop = Math.max(0, (ns.y + Math.min(card.offsetHeight, 300) / 2) * state.zoom - viewport.clientHeight / 2);
+
+        viewport.scrollTo({
+          left: targetScrollLeft,
+          top: targetScrollTop,
+          behavior: smoothPan ? "smooth" : "auto"
+        });
+      }
+
+      function applyZoom(newZoom, anchorClientX = null, anchorClientY = null) {
+        const clamped = Math.min(2.0, Math.max(0.25, Math.round(newZoom * 100) / 100));
+        const prevZoom = state.zoom;
+
+        const rect = viewport.getBoundingClientRect();
+        const cx = anchorClientX != null ? anchorClientX - rect.left : viewport.clientWidth / 2;
+        const cy = anchorClientY != null ? anchorClientY - rect.top : viewport.clientHeight / 2;
+        const worldX = (viewport.scrollLeft + cx) / prevZoom;
+        const worldY = (viewport.scrollTop + cy) / prevZoom;
+
+        state.zoom = clamped;
+        canvasStage.style.transform = `scale(${clamped})`;
+        document.getElementById("zoomLabel").textContent = `${Math.round(clamped * 100)}%`;
+        updateCanvasBounds();
+
+        viewport.scrollLeft = Math.max(0, worldX * clamped - cx);
+        viewport.scrollTop = Math.max(0, worldY * clamped - cy);
+      }
+
+      function zoomToFit() {
+        let minX = Infinity, minY = Infinity, maxX = 0, maxY = 0;
+        let count = 0;
+        for (const [nid, card] of state.cardElements.entries()) {
+          const ns = state.nodeStates.get(nid);
+          if (!ns?.visible) continue;
+          count++;
+          minX = Math.min(minX, ns.x);
+          minY = Math.min(minY, ns.y);
+          maxX = Math.max(maxX, ns.x + card.offsetWidth);
+          maxY = Math.max(maxY, ns.y + card.offsetHeight);
+        }
+        if (count === 0) return;
+
+        const pad = 80;
+        const contentW = maxX - minX + pad * 2;
+        const contentH = maxY - minY + pad * 2;
+        const scaleX = viewport.clientWidth / contentW;
+        const scaleY = viewport.clientHeight / contentH;
+        const fitZoom = Math.min(1.15, Math.max(0.28, Math.min(scaleX, scaleY)));
+
+        state.zoom = Math.round(fitZoom * 100) / 100;
+        canvasStage.style.transform = `scale(${state.zoom})`;
+        document.getElementById("zoomLabel").textContent = `${Math.round(state.zoom * 100)}%`;
+        updateCanvasBounds();
+
+        viewport.scrollLeft = Math.max(0, (minX - pad / 2) * state.zoom);
+        viewport.scrollTop = Math.max(0, (minY - pad / 2) * state.zoom);
+      }
+
+      function applyTheme(theme) {
+        state.theme = theme === "dark" ? "dark" : "light";
+        document.documentElement.setAttribute("data-theme", state.theme);
+        document.getElementById("btnTheme").textContent = state.theme === "dark" ? "☀️" : "🌙";
+      }
+
+      function applySummaryVisibility(show) {
+        state.showSummaries = Boolean(show);
+        document.body.classList.toggle("hide-summaries", !state.showSummaries);
+        document.getElementById("btnToggleSummary").classList.toggle("active-toggle", state.showSummaries);
+      }
+
+      function updateLayoutModeLabel() {
+        const map = {
+          hybrid: "배치: 아래+옆",
+          vertical: "배치: 세로(↓)",
+          horizontal: "배치: 가로(→)"
+        };
+        document.getElementById("btnLayoutMode").textContent = map[state.layoutMode] || "배치: 아래+옆";
+      }
+
+      function updateEdgeModeLabel() {
+        const map = { orthogonal: "선: 꺾인선", curved: "선: 곡선", straight: "선: 직선" };
+        document.getElementById("btnEdgeMode").textContent = map[state.edgeMode] || "선: 꺾인선";
+      }
+
+      function exportSelfContainedHtml() {
+        const persistedStates = {};
+        for (const [nid, ns] of state.nodeStates.entries()) {
+          persistedStates[nid] = { ...ns };
+        }
+
+        const exportGraph = {
+          ...GRAPH,
+          nodes: Array.from(state.nodesById.values()),
+          viewState: {
+            zoom: state.zoom,
+            layoutMode: state.layoutMode,
+            edgeMode: state.edgeMode,
+            showSummaries: state.showSummaries,
+            theme: state.theme,
+            scrollLeft: viewport.scrollLeft,
+            scrollTop: viewport.scrollTop,
+            nodeStates: persistedStates
+          }
+        };
+
+        const safeJson = JSON.stringify(exportGraph).replace(/<\//g, "<\\/");
+        const docClone = document.documentElement.cloneNode(true);
+        const dataScript = docClone.querySelector("#code-drill-data");
+        if (dataScript) dataScript.textContent = safeJson;
+
+        // Clear live DOM inside cloned stage so next open renders cleanly from viewState
+        const clonedNodes = docClone.querySelector("#nodesContainer");
+        if (clonedNodes) clonedNodes.innerHTML = "";
+        const clonedSvg = docClone.querySelector("#edgesSvg");
+        if (clonedSvg) clonedSvg.innerHTML = "";
+
+        const htmlString = "<!DOCTYPE html>\n" + docClone.outerHTML;
+        const blob = new Blob([htmlString], { type: "text/html;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        const slug = (GRAPH.metadata?.title || "code-drill")
+          .replace(/[\\/:*?"<>|]+/g, "-")
+          .replace(/\s+/g, "-")
+          .toLowerCase();
+        a.href = url;
+        a.download = `${slug}.html`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+      }
+
+      function bindToolbarEvents() {
+        document.getElementById("btnInitialFlow").addEventListener("click", () => {
+          applyInitialVisibilityRule();
+          renderAllVisibleCards();
+          computeTreeLayout(true);
+        });
+
+        document.getElementById("btnRootOnly").addEventListener("click", () => {
+          const roots = new Set(GRAPH.metadata?.rootNodeIds || []);
+          for (const [nid, ns] of state.nodeStates.entries()) {
+            ns.visible = roots.has(nid);
+          }
+          renderAllVisibleCards();
+          computeTreeLayout(true);
+          viewport.scrollTo({ left: 0, top: 0, behavior: "smooth" });
+        });
+
+        document.getElementById("btnExpandAll").addEventListener("click", () => {
+          for (const ns of state.nodeStates.values()) {
+            ns.visible = true;
+          }
+          renderAllVisibleCards();
+          computeTreeLayout(false);
+        });
+
+        document.getElementById("btnAutoLayout").addEventListener("click", () => {
+          for (const ns of state.nodeStates.values()) {
+            ns.userMoved = false;
+          }
+          computeTreeLayout(true);
+        });
+
+        document.getElementById("btnLayoutMode").addEventListener("click", () => {
+          const order = ["hybrid", "vertical", "horizontal"];
+          state.layoutMode = order[(order.indexOf(state.layoutMode) + 1) % order.length];
+          updateLayoutModeLabel();
+          computeTreeLayout(true);
+        });
+
+        document.getElementById("btnEdgeMode").addEventListener("click", () => {
+          const order = ["orthogonal", "curved", "straight"];
+          state.edgeMode = order[(order.indexOf(state.edgeMode) + 1) % order.length];
+          updateEdgeModeLabel();
+          renderEdges();
+        });
+
+        document.getElementById("btnToggleSummary").addEventListener("click", () => {
+          applySummaryVisibility(!state.showSummaries);
+          computeTreeLayout(false);
+        });
+
+        document.getElementById("btnZoomIn").addEventListener("click", () => applyZoom(state.zoom + 0.15));
+        document.getElementById("btnZoomOut").addEventListener("click", () => applyZoom(state.zoom - 0.15));
+        document.getElementById("btnZoomFit").addEventListener("click", () => zoomToFit());
+
+        document.getElementById("btnTheme").addEventListener("click", () => {
+          applyTheme(state.theme === "dark" ? "light" : "dark");
+          renderEdges();
+        });
+
+        document.getElementById("btnSaveHtml").addEventListener("click", exportSelfContainedHtml);
+
+        document.getElementById("btnCloseOverview").addEventListener("click", () => {
+          document.getElementById("overviewBar").classList.add("hidden");
+          viewport.classList.remove("with-overview");
+        });
+
+        // Search box
+        const searchInput = document.getElementById("searchInput");
+        const searchDropdown = document.getElementById("searchDropdown");
+
+        searchInput.addEventListener("input", () => {
+          const q = searchInput.value.trim().toLowerCase();
+          if (!q) {
+            searchDropdown.style.display = "none";
+            return;
+          }
+
+          const hits = [];
+          const includedSymbols = new Set();
+          for (const [nid, node] of state.nodesById.entries()) {
+            const def = GRAPH.definitions[node.symbolId];
+            if (!def) continue;
+            const label = `${def.shortType ? def.shortType + "." : ""}${def.name}`;
+            if (label.toLowerCase().includes(q) || (def.code || "").toLowerCase().includes(q)) {
+              hits.push({ nid, symId: node.symbolId, def, label, visible: state.nodeStates.get(nid)?.visible });
+              includedSymbols.add(node.symbolId);
+            }
+          }
+
+          // Also search unexpanded local classes/types/methods in GRAPH.definitions!
+          for (const [symId, def] of Object.entries(GRAPH.definitions || {})) {
+            if (includedSymbols.has(symId)) continue;
+            const label = `${def.shortType ? def.shortType + "." : ""}${def.name}`;
+            if (label.toLowerCase().includes(q) || (def.code || "").toLowerCase().includes(q)) {
+              hits.push({ nid: null, symId, def, label, visible: false });
+            }
+          }
+
+          if (hits.length === 0) {
+            searchDropdown.innerHTML = `<div class="search-item" style="color:var(--text-muted)">일치하는 코드 없음</div>`;
+            searchDropdown.style.display = "block";
+            return;
+          }
+
+          searchDropdown.innerHTML = hits.slice(0, 24).map(h => `
+            <div class="search-item" data-hit-node="${escapeHtml(h.nid || "")}" data-hit-sym="${escapeHtml(h.symId)}">
+              <div style="font-weight:700">${escapeHtml(h.label)} <span style="font-weight:400;font-size:10.5px;color:var(--text-muted)">[${escapeHtml(h.def.kind)}] ${h.visible ? "" : "(접힘)"}</span></div>
+              <div style="color:var(--text-secondary);font-size:10.5px">${escapeHtml(h.def.filePath)}:L${h.def.startLine}</div>
+            </div>
+          `).join("");
+          searchDropdown.style.display = "block";
+        });
+
+        searchDropdown.addEventListener("click", (e) => {
+          const item = e.target.closest("[data-hit-sym]");
+          if (!item) return;
+          let targetNid = item.dataset.hitNode;
+          const targetSymId = item.dataset.hitSym;
+
+          if (!targetNid) {
+            // Find any existing visible (or any) node whose callSites reference targetSymId, and materialize it!
+            for (const [pNid, pNode] of state.nodesById.entries()) {
+              const pDef = GRAPH.definitions[pNode.symbolId];
+              const matchCs = (pDef?.callSites || []).find(cs => (cs.targetSymbolIds || []).includes(targetSymId));
+              if (matchCs) {
+                const created = ensureChildrenMaterializedForCallSite(pNode, matchCs);
+                const found = created.find(c => c.symbolId === targetSymId) || created[0];
+                if (found) {
+                  targetNid = found.nodeId;
+                  break;
+                }
+              }
+            }
+            // Fallback: attach to root node if only linked via containingTypeSymbolId or deep type chain
+            if (!targetNid && GRAPH.metadata?.rootNodeIds?.length) {
+              const rootNode = state.nodesById.get(GRAPH.metadata.rootNodeIds[0]);
+              if (rootNode && GRAPH.definitions[targetSymId]) {
+                const newId = `node_${state.dynamicNodeCounter++}`;
+                const newNode = {
+                  nodeId: newId,
+                  symbolId: targetSymId,
+                  parentNodeId: rootNode.nodeId,
+                  viaCallSiteId: "__search_open__",
+                  linkKind: "type",
+                  viaLine: GRAPH.definitions[rootNode.symbolId]?.startLine || 1,
+                  viaCalleeText: GRAPH.definitions[targetSymId].name,
+                  highlightLine: null,
+                  dispatchKind: "type",
+                  declaredSymbol: GRAPH.definitions[targetSymId].name,
+                  implementationIndex: 1,
+                  implementationCount: 1,
+                  depth: 1,
+                  isDuplicate: false,
+                  isCycle: false,
+                  primaryNodeId: null,
+                  initiallyCollapsed: true,
+                  edgeNote: "검색 열기",
+                  childNodeIds: []
+                };
+                GRAPH.nodes.push(newNode);
+                state.nodesById.set(newId, newNode);
+                rootNode.childNodeIds.push(newId);
+                state.nodeStates.set(newId, { visible: true, x: 0, y: 0, width: null, height: null, userMoved: false, userResized: false });
+                targetNid = newId;
+              }
+            }
+          }
+
+          if (targetNid) {
+            revealNodeAncestors(targetNid);
+            renderAllVisibleCards();
+            computeTreeLayout(false);
+            focusNode(targetNid, true);
+          }
+          searchDropdown.style.display = "none";
+        });
+
+        document.addEventListener("click", (e) => {
+          if (!e.target.closest(".search-box")) {
+            searchDropdown.style.display = "none";
+          }
+        });
+      }
+
+      function revealNodeAncestors(nodeId) {
+        let cur = state.nodesById.get(nodeId);
+        while (cur) {
+          const ns = state.nodeStates.get(cur.nodeId);
+          if (ns) ns.visible = true;
+          cur = cur.parentNodeId ? state.nodesById.get(cur.parentNodeId) : null;
+        }
+      }
+
+      function bindCanvasPanAndZoom() {
+        let panning = false;
+        let startX = 0, startY = 0, startLeft = 0, startTop = 0;
+
+        viewport.addEventListener("mousedown", (e) => {
+          if (e.target.closest(".code-card")) return;
+          panning = true;
+          viewport.classList.add("panning");
+          startX = e.clientX;
+          startY = e.clientY;
+          startLeft = viewport.scrollLeft;
+          startTop = viewport.scrollTop;
+        });
+
+        window.addEventListener("mousemove", (e) => {
+          if (!panning) return;
+          viewport.scrollLeft = startLeft - (e.clientX - startX);
+          viewport.scrollTop = startTop - (e.clientY - startY);
+        });
+
+        window.addEventListener("mouseup", () => {
+          if (panning) {
+            panning = false;
+            viewport.classList.remove("panning");
+          }
+        });
+
+        viewport.addEventListener("wheel", (e) => {
+          if (e.ctrlKey || e.metaKey) {
+            e.preventDefault();
+            const delta = e.deltaY < 0 ? 0.1 : -0.1;
+            applyZoom(state.zoom + delta, e.clientX, e.clientY);
+          }
+        }, { passive: false });
+      }
+
+      function showTooltip(text, x, y) {
+        if (!text) return;
+        tooltipEl.textContent = text;
+        tooltipEl.style.display = "block";
+        moveTooltip(x, y);
+      }
+
+      function moveTooltip(x, y) {
+        tooltipEl.style.left = `${Math.min(window.innerWidth - 390, x + 14)}px`;
+        tooltipEl.style.top = `${Math.min(window.innerHeight - 90, y + 16)}px`;
+      }
+
+      function hideTooltip() {
+        tooltipEl.style.display = "none";
+      }
+
+      init();
+    })();
+  </script>
+</body>
+</html>

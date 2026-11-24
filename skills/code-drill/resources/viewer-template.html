@@ -912,7 +912,11 @@
         "while","for","foreach","in","do","break","continue","try","catch","finally","throw","async","await","var",
         "void","bool","byte","short","ushort","int","uint","long","ulong","float","double","decimal","string","char",
         "object","null","true","false","this","base","out","ref","params","where","is","as","typeof","nameof","lock",
-        "func","package","import","defer","go","chan","select","type","map","let","export","function","impl","fn","mut","pub"
+        "func","package","import","defer","go","chan","select","type","map","let","export","function","impl","fn","mut","pub",
+        "declare","implements","extends","keyof","infer","satisfies","unknown","never","any","undefined","number","boolean",
+        "symbol","bigint","from","of","get","set","constructor","super","yield","default",
+        "range","fallthrough","goto","nil","error","rune","uintptr","float32","float64","int8","int16","int32","int64","uint8","uint16","uint32","uint64",
+        "crate","self","Self","mod","use","trait","dyn","move","loop","match","unsafe","extern","usize","isize","u8","u16","u32","u64","u128","i8","i16","i32","i64","i128","f32","f64","str"
       ]);
 
       function init() {
@@ -1010,7 +1014,7 @@
 
       function highlightSyntaxSegment(text) {
         if (!text) return "";
-        const tokenRegex = /(\/\/.*$)|("(?:\\.|[^"\\])*")|(\b\d+(?:\.\d+)?\b)|(\b[A-Za-z_][A-Za-z0-9_]*\b)/g;
+        const tokenRegex = /(\/\/.*$)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`)|(\b\d+(?:\.\d+)?\b)|(\b[A-Za-z_][A-Za-z0-9_]*\b)/g;
         let result = "";
         let lastIndex = 0;
         let match;
@@ -1424,7 +1428,7 @@
           bindCardInteractions(card, node.nodeId);
         }
 
-        const isTypeDefinitionCard = ["Class", "Struct", "Enum", "Interface", "Record"].includes(def.kind);
+        const isTypeDefinitionCard = ["Class", "Struct", "Enum", "Interface", "Record", "TypeAlias", "Namespace"].includes(def.kind);
         card.classList.toggle("is-type-card", isTypeDefinitionCard);
 
         const execSitesCount = (def.callSites || []).filter(cs => (cs.linkKind || "call") === "call").length;
@@ -1433,7 +1437,13 @@
         const anyChildVisible = node.childNodeIds.some(cid => state.nodeStates.get(cid)?.visible);
         const displaySymbol = def.shortType ? `${def.shortType}.${def.name}` : def.name;
         const fileNameOnly = (def.filePath || "").split("/").pop() || def.filePath;
-        const hasContainingTypeBtn = !isTypeDefinitionCard && def.containingTypeSymbolId && GRAPH.definitions[def.containingTypeSymbolId];
+        const containingTypeDef = def.containingTypeSymbolId ? GRAPH.definitions[def.containingTypeSymbolId] : null;
+        const hasContainingTypeBtn = !isTypeDefinitionCard && Boolean(containingTypeDef);
+        const containingBtnLabel = containingTypeDef?.kind === "Struct"
+          ? "구조체 보기 ▸"
+          : containingTypeDef?.kind === "Enum"
+            ? "열거형 보기 ▸"
+            : "클래스 보기 ▸";
 
         card.innerHTML = `
           <div class="card-header" data-drag-handle="1">
@@ -1443,7 +1453,7 @@
                 <span class="line-range">L${def.startLine}–L${def.endLine}</span>
               </div>
               <div class="card-actions">
-                ${hasContainingTypeBtn ? `<button class="icon-btn" data-action="open-containing-type" title="소속 클래스(${escapeHtml(def.shortType || "")}) 전체 코드 창 열기">클래스 보기 ▸</button>` : ""}
+                ${hasContainingTypeBtn ? `<button class="icon-btn" data-action="open-containing-type" title="소속 타입(${escapeHtml(def.shortType || "")}) 전체 코드 창 열기">${containingBtnLabel}</button>` : ""}
                 ${totalCallSites > 0 ? `<button class="icon-btn" data-action="toggle-children" title="하위 연결 코드 전체 펼치기/접기">${anyChildVisible ? "하위 접기 ▾" : `하위 펼치기 (${badgeCount}) ▸`}</button>` : ""}
                 <button class="icon-btn" data-action="copy-code" title="코드 스니펫 복사">복사</button>
                 ${node.depth > 0 ? `<button class="icon-btn" data-action="collapse-self" title="이 코드 창 접기">✕</button>` : ""}

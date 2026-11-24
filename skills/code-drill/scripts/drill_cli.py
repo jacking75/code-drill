@@ -3,7 +3,7 @@
 Code-Drill Unified CLI for Coding Agents.
 
 Commands:
-  search   - Search classes/methods in a target repository (currently C# via Roslyn).
+  search   - Search classes/structs/traits/methods/functions in a target repository (C#, TypeScript, Go, Rust).
   extract  - Extract complete call & concrete-implementation flow graph JSON.
   annotate - Merge Korean summaries, edge notes, and indirect call links into a graph JSON.
   render   - Generate a self-contained interactive .html viewer in <project>/.code-drill/ and open it.
@@ -16,6 +16,7 @@ import html
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import webbrowser
@@ -28,6 +29,16 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 SKILL_ROOT = SCRIPT_DIR.parent
 TEMPLATE_PATH = SKILL_ROOT / "resources" / "viewer-template.html"
 CSHARP_PROJ = SCRIPT_DIR / "analyzers" / "csharp" / "CodeDrill.CSharpAnalyzer.csproj"
+TS_ANALYZER_DIR = SCRIPT_DIR / "analyzers" / "typescript"
+TS_CLI_SCRIPT = TS_ANALYZER_DIR / "cli.mjs"
+GO_ANALYZER_DIR = SCRIPT_DIR / "analyzers" / "golang"
+RUST_ANALYZER_DIR = SCRIPT_DIR / "analyzers" / "rust"
+RUST_CARGO_TOML = RUST_ANALYZER_DIR / "Cargo.toml"
+
+EXCLUDED_SCAN_DIRS = {
+    "node_modules", ".git", "bin", "obj", "target", "dist", "build", "out", "vendor",
+    ".next", ".nuxt", ".code-drill", ".vs", ".idea", "__pycache__",
+}
 
 
 def ensure_utf8_stdio() -> None:
@@ -80,6 +91,211 @@ def run_csharp_analyzer(sub_args: list[str]) -> subprocess.CompletedProcess[str]
     dll = ensure_csharp_analyzer_built()
     cmd = ["dotnet", str(dll), *sub_args]
     return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+
+
+def ensure_typescript_analyzer_ready() -> Path:
+    if not TS_CLI_SCRIPT.exists():
+        raise FileNotFoundError(f"TypeScript analyzer script not found: {TS_CLI_SCRIPT}")
+
+    ts_pkg = TS_ANALYZER_DIR / "node_modules" / "typescript" / "package.json"
+    if ts_pkg.exists():
+        return TS_CLI_SCRIPT
+
+    npm_bin = shutil.which("npm") or shutil.which("npm.cmd")
+    if not npm_bin:
+        raise RuntimeError(
+            "npm was not found on PATH. Please install Node.js 18+ to build/run the TypeScript analyzer."
+        )
+
+    cmd = [npm_bin, "install", "--prefix", str(TS_ANALYZER_DIR), "--no-audit", "--no-fund"]
+    proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if proc.returncode != 0:
+        raise RuntimeError(
+            f"Failed to install TypeScript analyzer dependencies:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
+        )
+    return TS_CLI_SCRIPT
+
+
+def run_typescript_analyzer(sub_args: list[str]) -> subprocess.CompletedProcess[str]:
+    cli_script = ensure_typescript_analyzer_ready()
+    node_bin = shutil.which("node") or shutil.which("node.exe") or "node"
+    cmd = [node_bin, str(cli_script), *sub_args]
+    return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+
+
+def get_go_analyzer_bin_path() -> Path:
+    exe_name = "codedrill-go-analyzer.exe" if sys.platform == "win32" else "codedrill-go-analyzer"
+    return GO_ANALYZER_DIR / "bin" / exe_name
+
+
+def find_built_go_binary() -> Path | None:
+    bin_path = get_go_analyzer_bin_path()
+    if bin_path.exists():
+        bin_mtime = bin_path.stat().st_mtime
+        src_files = list(GO_ANALYZER_DIR.glob("*.go")) + [GO_ANALYZER_DIR / "go.mod"]
+        if all(f.exists() and f.stat().st_mtime <= bin_mtime for f in src_files):
+            return bin_path
+    return None
+
+
+def ensure_go_analyzer_built() -> Path:
+    built = find_built_go_binary()
+    if built is not None:
+        return built
+
+    go_bin = shutil.which("go") or shutil.which("go.exe")
+    if not go_bin:
+        raise RuntimeError(
+            "Go toolchain ('go') was not found on PATH. Please install Go 1.22+ to analyze Go repositories."
+        )
+
+    out_bin = get_go_analyzer_bin_path()
+    out_bin.parent.mkdir(parents=True, exist_ok=True)
+    cmd = [go_bin, "build", "-o", str(out_bin), "."]
+    proc = subprocess.run(
+        cmd,
+        cwd=str(GO_ANALYZER_DIR),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(
+            f"Failed to build Go static analyzer:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
+        )
+    return out_bin
+
+
+def run_go_analyzer(sub_args: list[str]) -> subprocess.CompletedProcess[str]:
+    bin_path = ensure_go_analyzer_built()
+    cmd = [str(bin_path), *sub_args]
+    return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+
+
+def get_rust_analyzer_bin_path() -> Path:
+    exe_name = "codedrill-rust-analyzer.exe" if sys.platform == "win32" else "codedrill-rust-analyzer"
+    return RUST_ANALYZER_DIR / "target" / "release" / exe_name
+
+
+def find_built_rust_binary() -> Path | None:
+    bin_path = get_rust_analyzer_bin_path()
+    if bin_path.exists():
+        bin_mtime = bin_path.stat().st_mtime
+        src_files = list((RUST_ANALYZER_DIR / "src").glob("*.rs")) + [RUST_CARGO_TOML]
+        if all(f.exists() and f.stat().st_mtime <= bin_mtime for f in src_files):
+            return bin_path
+    return None
+
+
+def ensure_rust_analyzer_built() -> Path:
+    built = find_built_rust_binary()
+    if built is not None:
+        return built
+
+    cargo_bin = shutil.which("cargo") or shutil.which("cargo.exe")
+    if not cargo_bin:
+        raise RuntimeError(
+            "Rust toolchain ('cargo') was not found on PATH. Please install Rust (rustup) to analyze Rust repositories."
+        )
+
+    cmd = [cargo_bin, "build", "--release", "--manifest-path", str(RUST_CARGO_TOML), "--quiet"]
+    proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if proc.returncode != 0:
+        raise RuntimeError(
+            f"Failed to build Rust static analyzer:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
+        )
+    return get_rust_analyzer_bin_path()
+
+
+def run_rust_analyzer(sub_args: list[str]) -> subprocess.CompletedProcess[str]:
+    bin_path = ensure_rust_analyzer_built()
+    cmd = [str(bin_path), *sub_args]
+    return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+
+
+def normalize_lang(raw_lang: str, root_str: str, entries: list[str] | None = None) -> str:
+    cleaned = (raw_lang or "auto").strip().lower()
+    if cleaned in ("csharp", "cs", "c#"):
+        return "csharp"
+    if cleaned in ("typescript", "ts", "tsx"):
+        return "typescript"
+    if cleaned in ("go", "golang"):
+        return "go"
+    if cleaned in ("rust", "rs"):
+        return "rust"
+    if cleaned != "auto":
+        return cleaned
+
+    # 1. Check explicit entry file hints (e.g. `src/MainServer.ts:48`, `MainServer.cs:48`, `main.go:42`, `lib.rs:42`)
+    for entry in entries or []:
+        if "::" not in entry and ":" in entry:
+            part = entry.rsplit(":", 1)[0].lower()
+        else:
+            part = entry.lower()
+        if part.endswith((".ts", ".tsx", ".mts", ".cts")):
+            return "typescript"
+        if part.endswith(".cs"):
+            return "csharp"
+        if part.endswith(".go"):
+            return "go"
+        if part.endswith(".rs"):
+            return "rust"
+
+    target = Path(root_str).resolve()
+    if target.is_file():
+        lower_name = target.name.lower()
+        if lower_name.endswith((".sln", ".csproj", ".cs")):
+            return "csharp"
+        if lower_name.endswith((".ts", ".tsx", ".mts", ".cts")) or lower_name.startswith("tsconfig") or lower_name == "package.json":
+            return "typescript"
+        if lower_name.endswith(".go") or lower_name in ("go.mod", "go.work"):
+            return "go"
+        if lower_name.endswith(".rs") or lower_name == "cargo.toml":
+            return "rust"
+
+    if target.is_dir():
+        # Fast top-level project manifest check
+        has_top_cs = any(target.glob("*.sln")) or any(target.glob("*.csproj"))
+        has_top_ts = (target / "tsconfig.json").exists()
+        has_top_go = (target / "go.mod").exists() or (target / "go.work").exists()
+        has_top_rs = (target / "Cargo.toml").exists()
+        manifest_count = int(has_top_cs) + int(has_top_ts) + int(has_top_go) + int(has_top_rs)
+        if manifest_count == 1:
+            if has_top_rs:
+                return "rust"
+            if has_top_go:
+                return "go"
+            if has_top_ts:
+                return "typescript"
+            return "csharp"
+
+        # Bounded recursive source file count
+        counts = {"csharp": 0, "typescript": 0, "go": 0, "rust": 0}
+        scanned_files = 0
+        for _dirpath, dirnames, filenames in os.walk(target):
+            dirnames[:] = [d for d in dirnames if d not in EXCLUDED_SCAN_DIRS]
+            for fn in filenames:
+                lower_fn = fn.lower()
+                if lower_fn.endswith(".cs"):
+                    counts["csharp"] += 1
+                elif lower_fn.endswith((".ts", ".tsx", ".mts", ".cts")) and not lower_fn.endswith(".d.ts"):
+                    counts["typescript"] += 1
+                elif lower_fn.endswith(".go"):
+                    counts["go"] += 1
+                elif lower_fn.endswith(".rs"):
+                    counts["rust"] += 1
+                scanned_files += 1
+                if scanned_files >= 3000:
+                    break
+            if scanned_files >= 3000:
+                break
+
+        best_lang = max(counts, key=lambda k: counts[k])
+        if counts[best_lang] > 0:
+            return best_lang
+
+    return "csharp"
 
 
 def slugify(text: str) -> str:
@@ -172,7 +388,7 @@ def rebuild_tree_nodes(graph: dict[str, Any]) -> None:
         if is_dup:
             return
 
-        if defn.get("kind") in ("Class", "Struct", "Enum", "Interface", "Record") and depth > 0:
+        if defn.get("kind") in ("Class", "Struct", "Enum", "Interface", "Record", "TypeAlias", "Namespace") and depth > 0:
             return
 
         next_anc = set(ancestors)
@@ -181,7 +397,7 @@ def rebuild_tree_nodes(graph: dict[str, Any]) -> None:
             link_kind = cs.get("linkKind", "call")
             if link_kind != "call" and depth > 0:
                 continue
-            if link_kind != "call" and defn.get("kind") not in ("Class", "Struct"):
+            if link_kind != "call" and defn.get("kind") not in ("Class", "Struct", "Namespace"):
                 continue
 
             targets = [t for t in cs.get("targetSymbolIds", []) if t in definitions]
@@ -352,16 +568,23 @@ def open_file_in_browser(html_path: Path) -> None:
 
 
 def cmd_search(args: argparse.Namespace) -> int:
-    lang = args.lang.lower()
-    if lang != "csharp":
-        print(f"Static analyzer for '{lang}' is not yet bundled; use agent search + JSON schema.", file=sys.stderr)
-        return 1
-
+    lang = normalize_lang(args.lang, args.root)
     sub = ["search", "--root", args.root, "--query", args.query, "--kind", args.kind, "--limit", str(args.limit)]
     if args.output:
         sub.extend(["--output", args.output])
 
-    proc = run_csharp_analyzer(sub)
+    if lang == "csharp":
+        proc = run_csharp_analyzer(sub)
+    elif lang == "typescript":
+        proc = run_typescript_analyzer(sub)
+    elif lang == "go":
+        proc = run_go_analyzer(sub)
+    elif lang == "rust":
+        proc = run_rust_analyzer(sub)
+    else:
+        print(f"Static analyzer for '{lang}' is not yet bundled; use agent search + JSON schema.", file=sys.stderr)
+        return 1
+
     if proc.stdout:
         print(proc.stdout, end="")
     if proc.stderr:
@@ -370,11 +593,7 @@ def cmd_search(args: argparse.Namespace) -> int:
 
 
 def cmd_extract(args: argparse.Namespace) -> int:
-    lang = args.lang.lower()
-    if lang != "csharp":
-        print(f"Static analyzer for '{lang}' is not yet bundled; construct JSON per references/graph-schema.md.", file=sys.stderr)
-        return 1
-
+    lang = normalize_lang(args.lang, args.root, args.entry)
     sub = ["extract", "--root", args.root]
     for e in args.entry:
         sub.extend(["--entry", e])
@@ -385,7 +604,18 @@ def cmd_extract(args: argparse.Namespace) -> int:
     if args.output:
         sub.extend(["--output", args.output])
 
-    proc = run_csharp_analyzer(sub)
+    if lang == "csharp":
+        proc = run_csharp_analyzer(sub)
+    elif lang == "typescript":
+        proc = run_typescript_analyzer(sub)
+    elif lang == "go":
+        proc = run_go_analyzer(sub)
+    elif lang == "rust":
+        proc = run_rust_analyzer(sub)
+    else:
+        print(f"Static analyzer for '{lang}' is not yet bundled; construct JSON per references/graph-schema.md.", file=sys.stderr)
+        return 1
+
     if proc.stdout:
         print(proc.stdout, end="")
     if proc.stderr:
@@ -433,19 +663,19 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Code-Drill CLI for Coding Agents")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
-    p_search = subparsers.add_parser("search", help="Search classes and methods in project")
-    p_search.add_argument("--root", default=".", help="Target repository, .sln, or .csproj path")
-    p_search.add_argument("--lang", default="csharp", help="Source language (default: csharp)")
-    p_search.add_argument("--query", "-q", default="*", help="Keyword to match class/method names")
+    p_search = subparsers.add_parser("search", help="Search classes, structs, traits, methods, and functions in project")
+    p_search.add_argument("--root", default=".", help="Target repository, .sln/.csproj, tsconfig.json, go.mod, or Cargo.toml path")
+    p_search.add_argument("--lang", default="auto", help="Source language: auto (default), csharp, typescript, go, or rust")
+    p_search.add_argument("--query", "-q", default="*", help="Keyword to match type/method/function names")
     p_search.add_argument("--kind", default="all", choices=["all", "method", "class"], help="Symbol kind filter")
     p_search.add_argument("--limit", type=int, default=60, help="Maximum matches")
     p_search.add_argument("--output", "-o", help="Optional output JSON path")
     p_search.set_defaults(func=cmd_search)
 
     p_extract = subparsers.add_parser("extract", help="Extract flow graph JSON from entry symbol(s)")
-    p_extract.add_argument("--root", default=".", help="Target repository, .sln, or .csproj path")
-    p_extract.add_argument("--lang", default="csharp", help="Source language (default: csharp)")
-    p_extract.add_argument("--entry", "-e", action="append", required=True, help="Entry Class.Method, File.cs:Line, or Class")
+    p_extract.add_argument("--root", default=".", help="Target repository, .sln/.csproj, tsconfig.json, go.mod, or Cargo.toml path")
+    p_extract.add_argument("--lang", default="auto", help="Source language: auto (default), csharp, typescript, go, or rust")
+    p_extract.add_argument("--entry", "-e", action="append", required=True, help="Entry Type.Method, Type::method, func, File:Line, or Type")
     p_extract.add_argument("--title", help="Display title for the flow diagram")
     p_extract.add_argument("--query", help="Original user request string")
     p_extract.add_argument("--output", "-o", required=True, help="Output graph JSON path")

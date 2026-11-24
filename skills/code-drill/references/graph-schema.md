@@ -1,7 +1,7 @@
 # Code-Drill Graph JSON Schema (`schemaVersion: "1.0"`)
 
 `viewer-template.html`과 `drill_cli.py render`는 특정 프로그래밍 언어에 종속되지 않는 표준 `DrillGraph` JSON 포맷을 입력으로 받는다.
-향후 **Golang, TypeScript, C++, Rust** 정적 분석기를 추가하거나 코딩 에이전트가 직접 그래프 데이터를 생성할 때 아래 스키마를 따른다.
+내장된 **C# (Roslyn)**, **TypeScript (TS Compiler API)**, **Go (`go/ast` + `go/types`)**, **Rust (`syn` AST)** 분석기 외에 향후 **C++, Python** 등의 정적 분석기를 추가하거나 코딩 에이전트가 직접 그래프 데이터를 생성할 때 아래 스키마를 따른다.
 
 ---
 
@@ -47,7 +47,7 @@
 | `shortType` | `string` | 짧은 클래스/구조체명 (예: `MainServer`) |
 | `containingTypeSymbolId` | `string \| null` | 소속 로컬 클래스/구조체 전체 정의의 `symbolId` (헤더 `[클래스 보기]` 버튼 연결용) |
 | `signature` | `string` | 함수 또는 타입 전체 시그니처 문자열 |
-| `kind` | `string` | `Method`, `Constructor`, `PropertyGet`, `PropertySet`, `LocalFunction`, `Lambda`, `Function`, `Class`, `Struct`, `Enum`, `Record`, `Interface` |
+| `kind` | `string` | `Method`, `Constructor`, `PropertyGet`, `PropertySet`, `LocalFunction`, `Lambda`, `Function`, `Class`, `Struct`, `Enum`, `Record`, `Interface`, `TypeAlias`, `Namespace` |
 | `language` | `string` | `csharp`, `go`, `typescript`, `cpp`, `rust` 등 |
 | `filePath` | `string` | `projectRoot` 기준 상대 경로 (`/`) |
 | `startLine` | `number` | 파일 내 시작 라인 번호 (1-based) |
